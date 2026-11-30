@@ -53,6 +53,8 @@ proc authenticate*(r: Request, allowBasic = false) =
         let origin = r.header("origin")
         if origin.len > 0 and origin.split("://")[^1] != r.header("host"):
           raise httpErr(403, "cross-origin request refused")
+      if app.cfg.requireTotp and not s.user.totpEnabled and not r.path.startsWith("/api/v1/auth/") and r.path != "/api/v1/me":
+        raise httpErr(403, "two-factor authentication must be set up before using Open Drive (Settings → Security)")
       r.session = s; r.authed = true; r.sessionVia = "cookie"; return
   if allowBasic and authz.toLowerAscii.startsWith("basic "):
     var dec = ""
@@ -153,7 +155,7 @@ proc handleAuth*(r: Request, sub: string) {.async.} =
       if ok:
         await r.respondJson(200, $(%*{"authenticated": true, "user": userJson(r.session.user), "csrf": r.session.csrf,
                                        "admin": r.admin and r.session.user.role in ["owner", "admin"], "instance": app.cfg.instanceName,
-                                       "requireTotp": app.cfg.requireTotp}))
+                                       "requireTotp": app.cfg.requireTotp, "needs2fa": app.cfg.requireTotp and not r.session.user.totpEnabled}))
       else:
         await r.respondJson(200, $(%*{"authenticated": false, "instance": app.cfg.instanceName, "admin": r.admin}))
   of "password":

@@ -24,6 +24,7 @@ export default {
   'settings.color': 'Color', 'settings.color.custom': 'Custom color', 'settings.wallpaper': 'Pick color from wallpaper', 'settings.language': 'Language',
   'settings.security': 'Security', 'settings.password': 'Change password', 'settings.password.old': 'Current password', 'settings.password.saved': 'Password changed',
   'settings.totp': 'Two-factor authentication', 'settings.totp.on': 'Enabled', 'settings.totp.off': 'Not enabled', 'settings.totp.enable': 'Set up', 'settings.totp.disable': 'Turn off',
+  'settings.totp.required': 'Your administrator requires two-factor authentication. Set it up below to continue.',
   'settings.totp.scan': 'Scan this code with an authenticator app, then enter the 6-digit code.',
   'settings.devices': 'Add a device', 'settings.devices.hint': 'Pair a computer to mount this drive. Scan the code or type it into Open Drive Mount. It works once and expires in 10 minutes.',
   'settings.devices.make': 'Create pairing code', 'settings.dav': 'Network drive (WebDAV)', 'settings.dav.hint': 'Map {url} as a network drive in your OS. Use your email and an app password.',

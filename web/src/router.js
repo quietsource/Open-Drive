@@ -23,5 +23,6 @@ router.beforeEach(async (to) => {
   if (!to.meta.public && !auth.authed) return { name: 'login', query: to.fullPath !== '/files' ? { next: to.fullPath } : {} }
   if (to.meta.public && auth.authed) return { name: 'files' }
   if (to.meta.admin && !auth.admin) return { name: 'files' }
+  if (auth.needs2fa && to.name !== 'settings') return { name: 'settings' }       // administrator requires 2FA
 })
 export default router

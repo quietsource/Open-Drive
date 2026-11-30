@@ -2,7 +2,7 @@ NIM ?= nim
 NIMFLAGS ?= -d:release
 UNAME := $(shell uname -s)
 
-.PHONY: all web assets opend odctl odmount test test-server test-client test-ui bench ci clean install pkg-macos
+.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-ui bench ci clean install pkg-macos
 all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)
 
 web:
@@ -28,7 +28,9 @@ test-client: all
 	python3 tests/client_e2e.py                # odmount: pairing, mirror, delta, live watch, conflicts, FUSE mount (needs /dev/fuse)
 test-ui: all
 	@echo "start a daemon, then: node tests/ui.mjs <invite-code>   (see docs/TESTING.md)"
-test: test-server test-client
+test-policy: all
+	python3 tests/policy_e2e.py                # SMTP invites (fake server) + require_totp enforcement
+test: test-server test-client test-policy
 ci: test
 bench: all
 	python3 tests/bench.py

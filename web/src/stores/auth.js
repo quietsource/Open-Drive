@@ -4,7 +4,7 @@ import { setMode, setSeed, mode, seed } from '../lib/theme'
 import { setLocale } from '../lib/i18n'
 
 export const useAuth = defineStore('auth', {
-  state: () => ({ ready: false, user: null, admin: false, instance: 'Open Drive', usage: null }),
+  state: () => ({ ready: false, user: null, admin: false, instance: 'Open Drive', usage: null, needs2fa: false }),
   getters: {
     authed: (s) => !!s.user,
     canWrite: (s) => !!s.user && s.user.role !== 'guest',
@@ -22,6 +22,7 @@ export const useAuth = defineStore('auth', {
         this.instance = s.instance || this.instance
         this.user = s.authenticated ? s.user : null
         this.admin = !!s.admin
+        this.needs2fa = !!s.needs2fa
         if (this.user) this.applyPrefs()
       } catch { this.user = null }
       this.ready = true
@@ -45,6 +46,6 @@ export const useAuth = defineStore('auth', {
       this.user.prefs = prefs
       try { await patch('/api/v1/me', { prefs }) } catch {}
     },
-    async loadUsage() { const r = await get('/api/v1/me'); this.usage = r.usage; this.user = r.user },
+    async loadUsage() { const r = await get('/api/v1/me'); this.usage = r.usage; this.user = r.user; if (this.user.totp) this.needs2fa = false },
   },
 })

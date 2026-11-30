@@ -34,6 +34,7 @@ const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t(
 <template>
   <div class="page">
     <h1>{{ t('nav.settings') }}</h1>
+    <p v-if="auth.needs2fa" class="card err-text" role="alert">{{ t('settings.totp.required') }}</p>
     <section class="card col" aria-labelledby="s-app">
       <h2 id="s-app">{{ t('settings.appearance') }}</h2>
       <div><h3>{{ t('settings.mode') }}</h3>
