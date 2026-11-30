@@ -11,6 +11,7 @@ const router = createRouter({
     { path: '/files/:path(.*)*', name: 'files', component: () => import('./views/FilesView.vue') },
     { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
     { path: '/shared', name: 'shared', component: () => import('./views/SharedView.vue') },
+    { path: '/audit', name: 'audit', component: () => import('./views/AuditFilesView.vue') },
     { path: '/trash', name: 'trash', component: () => import('./views/TrashView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
     { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue'), meta: { admin: true } },
@@ -26,6 +27,7 @@ router.beforeEach(async (to) => {
   if (!to.meta.public && !auth.authed) return { name: 'login', query: to.fullPath !== '/files' ? { next: to.fullPath } : {} }
   if (to.meta.public && auth.authed) return { name: 'files' }
   if (to.meta.admin && !auth.admin) return { name: 'files' }
+  if (to.name === 'audit' && !auth.adminBrowse) return { name: 'files' }
   if (auth.needs2fa && to.name !== 'settings') return { name: 'settings' }       // administrator requires 2FA
 })
 export default router

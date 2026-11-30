@@ -2,7 +2,7 @@ NIM ?= nim
 NIMFLAGS ?= -d:release
 UNAME := $(shell uname -s)
 
-.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-ui bench ci clean install pkg-macos
+.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-audit test-ui bench ci clean install pkg-macos
 all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)
 
 web:
@@ -30,11 +30,13 @@ test-ui: all
 	@echo "start a daemon, then: node tests/ui.mjs <invite-code>   (see docs/TESTING.md)"
 test-library: all
 	python3 tests/library_e2e.py               # plain-file storage model, host-side changes, adopt-in-place, offline drives
+test-audit: all
+	python3 tests/audit_e2e.py                 # per-person folders + opt-in, read-only, audited admin browsing
 test-setup: all
 	python3 tests/setup_e2e.py                 # zero-config first run + setup code + opt-in LAN admin
 test-policy: all
 	python3 tests/policy_e2e.py                # SMTP invites (fake server) + require_totp enforcement
-test: test-server test-client test-policy test-setup test-library
+test: test-server test-client test-policy test-setup test-library test-audit
 ci: test
 bench: all
 	python3 tests/bench.py

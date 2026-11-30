@@ -20,14 +20,16 @@ import { bytes, when, kindIcon, previewKind, joinPath, parentOf } from '../lib/f
 const route = useRoute(); const router = useRouter()
 const fs = useFiles(); const ui = useUi(); const auth = useAuth(); const up = useUploads()
 const owner = computed(() => Number(route.query.as) || 0)
+const auditing = computed(() => route.query.audit === '1' && !!owner.value)       // administrator browsing someone else's files: read-only
+const who = computed(() => String(route.query.who || ''))
 const path = computed(() => '/' + [].concat(route.params.path || []).filter(Boolean).join('/'))
 const list = ref(null); const fileIn = ref(null); const dirIn = ref(null)
 const menu = ref(null); const dlg = ref(null); const preview = ref(-1); const dragOver = ref(false); const active = ref(null)
-const writable = computed(() => auth.canWrite && (!owner.value || fs.node?.perm !== 'read'))
+const writable = computed(() => auth.canWrite && !auditing.value && (!owner.value || fs.node?.perm !== 'read'))
 const items = computed(() => fs.sorted)
 const grid = computed(() => ui.view === 'grid')
 const selectedNodes = computed(() => fs.selectedNodes)
-const rootLabel = computed(() => (owner.value ? t('nav.shared') : t('nav.files')))
+const rootLabel = computed(() => (auditing.value ? who.value : owner.value ? t('nav.shared') : t('nav.files')))
 
 watch([path, owner], () => fs.load(path.value, owner.value), { immediate: true })
 const offChange = onChange((m) => {
@@ -40,7 +42,7 @@ const reload = {}
 const offUp = up.onDone((it) => { if (it.status === 'done' && parentOf(it.path) === path.value) { clearTimeout(reload.u); reload.u = setTimeout(() => fs.load(path.value, owner.value, true), 300) } })
 onBeforeUnmount(() => { offChange(); offUp() })
 
-const go = (p) => router.push({ name: 'files', params: { path: p.split('/').filter(Boolean) }, query: owner.value ? { as: owner.value } : {} })
+const go = (p) => router.push({ name: 'files', params: { path: p.split('/').filter(Boolean) }, query: owner.value ? { as: owner.value, ...(auditing.value ? { audit: '1', who: who.value } : {}) } : {} })
 function open(n) { if (n.kind === 'dir') go(n.path); else { const k = items.value.filter((x) => x.kind !== 'dir'); preview.value = k.findIndex((x) => x.path === n.path) } }
 const previewItems = computed(() => items.value.filter((x) => x.kind !== 'dir'))
 
@@ -151,6 +153,7 @@ const emptyMsg = computed(() => fs.error === 'offline' ? t('common.offline') : f
 <template>
   <div class="files" @dragenter.prevent="isFileDrag($event) && (dragOver = true)" @dragover.prevent @dragleave.self="dragOver = false" @drop.prevent="dropOn($event)">
     <section class="col-main">
+      <div v-if="auditing" class="audit-banner" role="status"><Icon name="material-symbols:visibility" :size="20" /><span class="grow">{{ t('audit.banner', { email: who }) }}</span><router-link class="btn sm" to="/audit">{{ t('audit.back') }}</router-link></div>
       <header class="top">
         <Breadcrumbs :path="path" :root="rootLabel" @go="go" @drop="(e, p) => dropOn(e, p)" />
         <div class="grow" />
@@ -222,6 +225,7 @@ const emptyMsg = computed(() => fs.error === 'offline' ? t('common.offline') : f
 
 <style scoped>
 .files { display: flex; height: 100%; } .col-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.audit-banner { display: flex; align-items: center; gap: 12px; margin: 12px 16px 0; padding: 10px 16px; border-radius: 16px; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); font-weight: 500; }
 .top { display: flex; align-items: center; gap: 4px; padding: 12px 16px 8px; min-height: 64px; }
 .head, .item:not(.grid) { display: grid; grid-template-columns: minmax(0, 1fr) 110px 150px; align-items: center; column-gap: 16px; padding-inline: 24px; }
 .head { height: 40px; border-bottom: 1px solid var(--md-outline-variant); }

@@ -83,6 +83,15 @@ proc handleAdmin*(r: Request, sub: string) {.async.} =
       audit("admin.user.update", me.email, ip, u.email & " " & $b)
       await r.respondJson(200, $userRow(app.db.userById(u.id)[1]))
     else: raise httpErr(405, "method not allowed")
+  of "settings":
+    if r.meth == "POST":
+      let b = await parseJsonBody(r)
+      if b.hasKey("admin_browse"):
+        if me.role != "owner": raise httpErr(403, "only an owner can change who may browse everyone's files")
+        let on = b["admin_browse"].getBool()
+        app.db.exec("INSERT OR REPLACE INTO meta(k,v) VALUES('admin_browse', ?)", ps(if on: "1" else: "0"))
+        audit("admin.settings", me.email, ip, "admin_browse=" & $on)
+    await r.respondJson(200, $(%*{"admin_browse": adminBrowseOn(), "can_change": me.role == "owner"}))
   of "users/reinvite":
     let b = await parseJsonBody(r)
     let (ok, u) = app.db.userById(b.getOrDefault("id").getBiggestInt())

@@ -62,6 +62,16 @@ Zero-config defaults: app data (index, certificates) in `/var/lib/opendrive` (ro
 ports 7778 (drive), 7777 (redirect + certificate help), 7779 (admin). Override with `/etc/opendrive/opend.toml` or the `OPENDRIVE_*` environment variables
 (`ROOT`, `FILES`, `PORT_TLS`, `PORT_HTTP`, `PORT_ADMIN`, `ADMIN_BIND`, `ADMIN_FROM_LAN`, `PUBLIC_HOST`, `EXTRA_IPS`).
 
+### Several people, separate folders, optional admin audit
+
+Everyone gets their **own folder** on the host (`<files>/<email>/`) and sees only that folder, plus anything another person deliberately shares with them.
+Nobody else (including other administrators) can reach it by guessing a path or searching.
+
+**Administrator audit is off by default.** The owner can switch on *Administration → People → "Let administrators browse everyone's files"*. Then owners and
+administrators get an **Everyone's files** page where they can open any person's folder: **read-only** (no uploads, edits, deletes or moves), every access is written to the
+audit log (who, whose files, which path), and **each person sees in their own Settings whether it is switched on**. Only an owner can change the switch; it is available wherever the
+admin panel is (the host's own `https://localhost:7779`, or any device if you enabled `OPENDRIVE_ADMIN_FROM_LAN=1`). Switch it off and it stops immediately.
+
 ### Where your files live (and what an external drive looks like)
 
 **Your files are ordinary files.** A file uploaded from a phone is a normal file at its real path on the host, readable by Finder, Explorer, a terminal or a backup
@@ -94,7 +104,8 @@ Nim >= 2.0, OpenSSL 3, SQLite3 (FTS5), libargon2, Node >= 18 + Python 3 (UI buil
 ## Testing
 
 ```sh
-make test          # server (125) + client incl. FUSE (38) + policy (13) + zero-config setup (24) + plain-file storage model (65)
+make test          # server (125) + client incl. FUSE (38) + policy (13) + zero-config setup (24) + plain-file storage model (65) + per-person folders and admin audit (34)
+node tests/ui_audit.mjs     # owner + wife in real browsers: separate folders, opt-in read-only audit, transparency notice (14)
 node tests/ui_journey.mjs   # a browser with nothing installed: set up, upload, download, invite a phone-sized second user (9)
 node tests/ui.mjs <invite-code>      # broader browser checks against a running daemon (18)
 make bench         # prints real throughput/latency/memory numbers; asserts nothing

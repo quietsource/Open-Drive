@@ -44,8 +44,14 @@ proc resolve*(r: Request, rawPath: string, needWrite: bool): Access =
     var owner: int64
     try: owner = parseBiggestInt(r.query["as"])
     except ValueError: raise httpErr(400, "bad owner")
-    if not app.db.shareCovers(owner, me.id, path, needWrite): raise httpErr(403, "not shared with you")
-    return (owner, path)
+    if app.db.shareCovers(owner, me.id, path, needWrite): return (owner, path)
+    # administrator audit access: opt-in (owner switch), read-only, only where the admin panel itself is available,
+    # and every request is written to the audit log
+    if adminBrowseOn() and me.role in ["owner", "admin"] and (r.admin or app.cfg.adminFromLan) and app.db.userById(owner)[0]:
+      if needWrite: raise httpErr(403, "administrator access to other people's files is read-only")
+      audit("admin.browse", me.email, clientIp(r), $app.db.userById(owner)[1].email & " " & r.meth & " " & path)
+      return (owner, path)
+    raise httpErr(403, "not shared with you")
   (me.id, path)
 
 proc caseSens*(owner: int64): bool = app.db.userById(owner)[1].caseSensitive
@@ -370,7 +376,7 @@ proc handleMe(r: Request) {.async.} =
       app.db.exec("UPDATE users SET case_sensitive=? WHERE id=?", pi(if b["caseSensitive"].getBool(): 1 else: 0), pi me.id)
   let u = app.db.userById(me.id)[1]
   let usage = app.db.one("SELECT COUNT(*), COALESCE(SUM(size),0) FROM nodes WHERE owner=? AND kind='file' AND deleted=0", pi me.id)
-  var j = %*{"user": userJson(u), "usage": {"files": parseInt(usage[0]), "bytes": parseBiggestInt(usage[1])}}
+  var j = %*{"user": userJson(u), "usage": {"files": parseInt(usage[0]), "bytes": parseBiggestInt(usage[1])}, "adminCanBrowse": adminBrowseOn()}
   if me.role in ["owner", "admin"]:      # where the files live on the host is only shown to administrators
     j["library"] = %*{"path": libRoot(app.db, me.id), "online": libOnline(app.db, me.id), "custom": app.db.scalarInt("SELECT root!='' FROM users WHERE id=?", pi me.id) == 1}
   await r.respondJson(200, $j)

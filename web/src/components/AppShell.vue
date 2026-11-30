@@ -12,11 +12,13 @@ import { connect, disconnect, wsState, onChange } from '../lib/ws'
 
 const auth = useAuth(); const ui = useUi(); const route = useRoute(); const router = useRouter(); const up = useUploads()
 const q = ref(route.query.q || ''); const menu = ref(false)
+const isActive = (match) => (route.name === 'files' && route.query.audit ? match === 'audit' : route.name === match)   // browsing someone's files belongs to "Everyone's files"
 const nav = computed(() => [
   { to: '/files', icon: 'material-symbols:folder-open', label: t('nav.files'), match: 'files' },
   { to: '/shared', icon: 'material-symbols:group', label: t('nav.shared'), match: 'shared' },
   { to: '/trash', icon: 'material-symbols:delete', label: t('nav.trash'), match: 'trash' },
   { to: '/settings', icon: 'material-symbols:settings', label: t('nav.settings'), match: 'settings' },
+  ...(auth.adminBrowse ? [{ to: '/audit', icon: 'material-symbols:visibility', label: t('nav.audit'), match: 'audit' }] : []),
   ...(auth.admin ? [{ to: '/admin', icon: 'material-symbols:admin-panel-settings', label: t('nav.admin'), match: 'admin' }] : []),
 ])
 let usageTimer; const refreshUsage = () => { clearTimeout(usageTimer); usageTimer = setTimeout(() => auth.loadUsage().catch(() => {}), 800) }
@@ -35,7 +37,7 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
     <div v-if="ui.navOpen" class="scrim nav-scrim" @click="ui.navOpen = false" />
     <nav class="nav" :class="{ open: ui.navOpen }" :aria-label="t('app.name')">
       <div class="brand row"><img src="/icon.svg" width="32" height="32" alt="" /><h3>{{ auth.instance }}</h3></div>
-      <router-link v-for="n in nav" :key="n.to" :to="n.to" class="nav-item" :class="{ active: route.name === n.match }" :aria-current="route.name === n.match ? 'page' : undefined">
+      <router-link v-for="n in nav" :key="n.to" :to="n.to" class="nav-item" :class="{ active: isActive(n.match) }" :aria-current="isActive(n.match) ? 'page' : undefined">
         <Icon :name="n.icon" /><span>{{ n.label }}</span>
       </router-link>
       <div class="grow" />

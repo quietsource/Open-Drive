@@ -78,6 +78,7 @@ Changes made on the host are detected (inotify on Linux, periodic stat-walk ever
 - Native clients: opaque bearer tokens (1 h) + rotating single-use refresh tokens, **bound to the device certificate**; revocation (`odctl device revoke` / Admin) is effective on the very next request.
 - WebDAV: HTTP Basic with email + *app password* (or account password when 2FA is off).
 - Rate limits on login, redeem, refresh, pairing, Basic auth (per IP and per identity). Uniform error + an always-spent Argon2 verification: no user enumeration.
+- **Administrator audit browsing** (opt-in): the owner can enable *Let administrators browse everyone's files*. While on, owners and administrators may list and download any person's files via `?as=<userId>` (UI: *Everyone's files*): strictly read-only, available only where the admin panel is available (loopback listener, or LAN if `admin_from_lan`), every request audited as `admin.browse` (actor, target, method, path), and visible to every user through `GET /api/v1/me` (`adminCanBrowse`) and their Settings. Switching it is itself audited. Default off.
 - Audit log (JSON lines): logins/failures, invites, pairing, file deletes/moves, shares, trash, admin actions.
 
 ## 6. Transport security (always on, no settings)

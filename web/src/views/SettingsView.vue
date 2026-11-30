@@ -55,6 +55,8 @@ const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t(
       <code v-if="auth.library" class="mono pathbox">{{ auth.library.path }}</code>
       <p v-if="auth.library && !auth.library.online" class="err-text" role="alert">{{ t('storage.offline') }}</p>
       <p class="muted">{{ t('storage.hidden') }}</p></section>
+    <section class="card col" aria-labelledby="s-priv"><h2 id="s-priv">{{ t('privacy.title') }}</h2>
+      <p :class="auth.adminCanBrowse ? '' : 'muted'">{{ auth.adminCanBrowse ? t('privacy.on') : t('privacy.off') }}</p></section>
     <section class="card col" aria-labelledby="s-cert"><h2 id="s-cert">{{ t('cert.title') }}</h2><p class="muted">{{ t('cert.body') }}</p>
       <div><a class="btn tonal" :href="`http://${location.hostname}:7777/pair`">{{ t('cert.link') }}</a></div></section>
     <section class="card col" aria-labelledby="s-dev"><h2 id="s-dev">{{ t('settings.devices') }}</h2><p class="muted">{{ t('settings.devices.hint') }}</p>

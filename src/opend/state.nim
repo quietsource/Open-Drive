@@ -65,3 +65,7 @@ proc installTreeHook*() =
   tree.onChange = proc(owner: int64, sq: int64, path, op, aux: string) =
     publish(owner, "{\"t\":\"change\",\"owner\":" & $owner & ",\"seq\":" & $sq & ",\"path\":" & jsonEsc(path) &
                    ",\"op\":" & jsonEsc(op) & ",\"aux\":" & jsonEsc(aux) & "}")
+
+proc adminBrowseOn*(): bool =
+  ## owner-controlled switch: may administrators browse (read-only, audited) every person's files?
+  app.db.one("SELECT v FROM meta WHERE k='admin_browse'").join("") == "1"

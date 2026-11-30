@@ -155,6 +155,7 @@ proc handleAuth*(r: Request, sub: string) {.async.} =
       if ok:
         await r.respondJson(200, $(%*{"authenticated": true, "user": userJson(r.session.user), "csrf": r.session.csrf,
                                        "admin": (r.admin or app.cfg.adminFromLan) and r.session.user.role in ["owner", "admin"], "instance": app.cfg.instanceName,
+                                       "adminBrowse": adminBrowseOn() and (r.admin or app.cfg.adminFromLan) and r.session.user.role in ["owner", "admin"],
                                        "requireTotp": app.cfg.requireTotp, "needs2fa": app.cfg.requireTotp and not r.session.user.totpEnabled}))
       else:
         await r.respondJson(200, $(%*{"authenticated": false, "instance": app.cfg.instanceName, "admin": r.admin, "setupNeeded": userCount(app.db) == 0}))
