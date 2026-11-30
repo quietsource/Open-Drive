@@ -20,6 +20,8 @@ proc X509_free(x: pointer) {.importc, cdecl.}
 proc SSL_get_version(s: SslPtr): cstring {.importc, cdecl.}
 proc SSL_get_cipher_name(s: SslPtr): cstring {.importc: "SSL_get_cipher_name", cdecl.}
 proc SSL_CTX_set_num_tickets(ctx: SslCtx, n: csize_t): cint {.importc, cdecl.}
+proc SSL_load_client_CA_file(file: cstring): pointer {.importc, cdecl.}
+proc SSL_CTX_set_client_CA_list(ctx: SslCtx, list: pointer) {.importc, cdecl.}
 proc sslCtxSetSidCtx(ctx: SslCtx, c: cstring, n: cuint): cint {.importc: "SSL_CTX_set_session_id_context", cdecl.}
 proc SSL_CTX_set_max_early_data(ctx: SslCtx, n: uint32): cint {.importc, cdecl.}
 
@@ -46,6 +48,11 @@ proc serverContext*(certFile, keyFile, caFile: string): SslContext =
   ## chain to the host CA or the handshake fails. Browsers simply present none.
   result = newContext(protSSLv23, CVerifyPeer, certFile, keyFile, caFile = caFile)
   harden(result)
+  # Tell clients WHICH certificate authority we accept client certificates from. Without this list some browsers
+  # (notably on Windows) offer every certificate installed on the PC and show a "select a certificate" dialog;
+  # with it, a browser that holds no certificate from this host's CA is never asked.
+  let names = SSL_load_client_CA_file(cstring(caFile))
+  if names != nil: SSL_CTX_set_client_CA_list(result.context, names)
 
 proc clientContext*(caFile: string, certFile = "", keyFile = ""): SslContext =
   ## Pinned context: the only trust root is the host CA.
