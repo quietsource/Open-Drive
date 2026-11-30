@@ -12,10 +12,10 @@ proc pkiPaths*(certDir: string): PkiPaths =
            adminKey: certDir / "admin.key", adminPem: certDir / "admin.pem")
 
 proc opensslBin(): string =
-  ## macOS ships LibreSSL as /usr/bin/openssl; prefer a real OpenSSL 3 (Homebrew) when present
+  ## macOS ships LibreSSL as /usr/bin/openssl; prefer a real OpenSSL 3 (MacPorts or Homebrew) when present
   let env = getEnv("OPENDRIVE_OPENSSL")
   if env.len > 0: return env
-  for c in ["/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl"]:
+  for c in ["/opt/local/libexec/openssl3/bin/openssl", "/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl"]:
     if fileExists(c): return c
   "openssl"
 
