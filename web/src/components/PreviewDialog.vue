@@ -52,7 +52,7 @@ onBeforeUnmount(() => { removeEventListener('keydown', key); ctl?.abort() })
   </Teleport>
 </template>
 <style scoped>
-.pv { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; background: color-mix(in srgb, var(--md-scrim) 88%, transparent); color: #fff; animation: fade .2s; }
+.pv { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; background: color-mix(in srgb, var(--md-scrim) 95%, transparent); color: #fff; animation: fade .2s; }
 header { padding: 8px 16px; background: linear-gradient(#0008, transparent); } header .icon-btn, header a { color: #fff; } header .muted { color: #ddd; }
 .stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px 16px 16px; }
 img, video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-sm); } iframe { width: min(1000px, 100%); height: 100%; border: 0; background: #fff; border-radius: var(--r-sm); }

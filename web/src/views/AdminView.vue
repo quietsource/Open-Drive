@@ -38,13 +38,13 @@ const pick = (k) => { tab.value = k; if (k === 'audit') loadAudit() }
         <label class="field" style="width: 200px"><select v-model="add.role"><option v-for="r in ['member', 'admin', 'guest', 'owner']" :key="r" :value="r">{{ t('role.' + r) }}</option></select><label>{{ t('admin.role') }}</label></label>
         <button class="btn filled" type="submit"><Icon name="material-symbols:person-add" />{{ t('admin.addEmail') }}</button></form>
       <p v-if="err" class="err-text" role="alert">{{ err }}</p>
-      <table class="t"><thead><tr><th>{{ t('auth.email') }}</th><th>{{ t('admin.role') }}</th><th /><th /></tr></thead><tbody>
+      <table class="t"><thead><tr><th>{{ t('auth.email') }}</th><th>{{ t('admin.role') }}</th><th>Status</th><th /></tr></thead><tbody>
         <tr v-for="u in users" :key="u.id"><td><b>{{ u.email }}</b> <span v-if="u.totp" class="badge ok">2FA</span></td>
           <td><select :value="u.role" :aria-label="t('admin.role')" @change="setRole(u, $event.target.value)"><option v-for="r in ['owner', 'admin', 'member', 'guest']" :key="r" :value="r">{{ t('role.' + r) }}</option></select></td>
           <td><span class="badge" :class="u.state === 'active' ? 'ok' : u.state === 'disabled' ? 'warn' : ''">{{ t('admin.state.' + u.state) }}</span></td>
-          <td class="acts"><button v-if="u.state === 'invited'" class="btn sm" @click="reinvite(u)">{{ t('admin.reinvite') }}</button><button v-if="u.state === 'active'" class="btn sm" @click="makePair(u)">{{ t('admin.pair') }}</button>
+          <td><div class="acts"><button v-if="u.state === 'invited'" class="btn sm" @click="reinvite(u)">{{ t('admin.reinvite') }}</button><button v-if="u.state === 'active'" class="btn sm" @click="makePair(u)">{{ t('admin.pair') }}</button>
             <button v-if="u.state !== 'invited' && u.id !== auth.user.id" class="btn sm" @click="setState(u, u.state === 'active' ? 'disabled' : 'active')">{{ u.state === 'active' ? t('admin.disable') : t('admin.enable') }}</button>
-            <button v-if="u.id !== auth.user.id" class="icon-btn" :aria-label="t('admin.remove')" @click="remove(u)"><Icon name="material-symbols:delete" /></button></td></tr></tbody></table>
+            <button v-if="u.id !== auth.user.id" class="icon-btn" :aria-label="t('admin.remove')" @click="remove(u)"><Icon name="material-symbols:delete" /></button></div></td></tr></tbody></table>
     </section>
     <section v-if="tab === 'devices'"><table class="t"><thead><tr><th>{{ t('admin.devices') }}</th><th>{{ t('auth.email') }}</th><th>{{ t('admin.lastSeen') }}</th><th /></tr></thead><tbody>
       <tr v-for="d in devices" :key="d.id"><td><b>{{ d.name }}</b><div class="mono muted">{{ d.fingerprint.slice(0, 16) }}…</div></td><td>{{ d.email }}</td><td>{{ d.last_seen ? when(d.last_seen * 1000, true) : t('admin.never') }}</td>

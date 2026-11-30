@@ -23,7 +23,8 @@ const total = computed(() => props.nodes.reduce((a, n) => a + (n.size || 0), 0))
 <template>
   <aside class="pane" :aria-label="t('details.title')">
     <header class="row"><h3 class="grow">{{ t('details.title') }}</h3><button class="icon-btn" :aria-label="t('action.close')" @click="emit('close')"><Icon name="material-symbols:close" /></button></header>
-    <div v-if="!nodes.length" class="muted pad">{{ dir ? '' : t('details.nothing') }}
+    <div v-if="!nodes.length" class="muted pad col">
+      <p>{{ t('details.nothing') }}</p>
       <dl v-if="dir"><dt>{{ t('details.location') }}</dt><dd class="mono">{{ dir.path }}</dd></dl>
     </div>
     <div v-else-if="one" class="pad col">
