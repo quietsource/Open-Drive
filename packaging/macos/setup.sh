@@ -17,10 +17,11 @@ mkdir -p "$FILES"
 
 command -v brew >/dev/null || { echo "Homebrew is required: https://brew.sh"; exit 1; }
 echo "==> installing build dependencies (Homebrew)"
-brew install nim openssl@3 argon2 node python@3 >/dev/null
-BREW="$(brew --prefix)"; OSSL="$(brew --prefix openssl@3)"
+# Node.js/Python are NOT needed: the web UI ships prebuilt (web/dist.bin). Fewer packages also means fewer source builds on Intel Macs.
+brew install nim openssl@3 argon2 >/dev/null
+BREW="$(brew --prefix)"; OSSL="$(brew --prefix openssl@3)"      # /opt/homebrew on Apple Silicon, /usr/local on Intel
 
-echo "==> building (UI + daemon + tools)"
+echo "==> building (daemon + tools; UI is prebuilt)"
 export PATH="$OSSL/bin:$PATH"
 make all
 

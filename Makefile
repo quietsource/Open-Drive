@@ -14,8 +14,12 @@ all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)
 web:
 	cd web && npm install --no-audit --no-fund && npm run build
 
-assets: web
-	python3 tools/pack_assets.py
+# The built UI (web/dist.bin) is committed, so a host that only wants to RUN Open Drive needs no Node.js or Python.
+# With npm available the UI is rebuilt from web/src; without it the committed bundle is used as is.
+assets:
+	@if command -v npm >/dev/null 2>&1; then $(MAKE) web && python3 tools/pack_assets.py; \
+	elif [ -f web/dist.bin ]; then echo "npm not found: using the prebuilt web/dist.bin"; \
+	else echo "web/dist.bin is missing and npm is not installed"; exit 1; fi
 
 bin:
 	mkdir -p bin

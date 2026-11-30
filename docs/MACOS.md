@@ -6,6 +6,11 @@
 You will end up with: Open Drive running in the background on the Mac, starting at boot; everyone's files stored as **ordinary folders on the external drive**;
 and any phone/PC/tablet using it from a browser with nothing installed.
 
+## 0. Intel Macs (e.g. a 2018 Mac mini)
+* Fully supported by the instructions below. Homebrew installs to **`/usr/local`** on Intel (not `/opt/homebrew`); the setup script and the service use `brew --prefix`, so nothing to change. A 2018 mini tops out at macOS 15 (Sequoia).
+* Homebrew has been reducing official support for Intel Macs, so `brew` may print an "unsupported configuration" warning, and a package may have no prebuilt download for your macOS version, in which case it compiles from source (slower, but it normally works). The web UI ships **prebuilt**, so you do **not** need Node.js or Python; the only packages installed are `nim`, `openssl@3` and `argon2`.
+* If Homebrew refuses outright, tell me the exact message. Fallbacks: **MacPorts** (supports Intel: `sudo port install nim openssl3 argon2`; I would adapt the paths in the plist and build flags), or Docker Desktop with the repo's `docker-compose.yml` (untested).
+
 ## 1. Prepare the external drive
 * **Format:** APFS or *Mac OS Extended (Journaled)* is best. exFAT works (no Unix permissions, fine for plain storage). **Avoid NTFS** (macOS can only read it).
 * **Make a folder on the drive for Open Drive**, e.g. `/Volumes/MyDrive/OpenDrive`. Do **not** use the drive's top level: macOS scatters `.Spotlight-V100`, `.fseventsd`, `.Trashes` there.
@@ -20,13 +25,13 @@ and any phone/PC/tablet using it from a browser with nothing installed.
 * Give the Mac a fixed address (router DHCP reservation) so that `https://<ip>:7778` also stays valid.
 
 ## 3. Install
-Needs Xcode command-line tools (`xcode-select --install`) and [Homebrew](https://brew.sh).
+Needs Xcode command-line tools (`xcode-select --install`) and [Homebrew](https://brew.sh) (Apple Silicon or Intel).
 ```sh
 git clone https://github.com/quietsource/Open-Drive.git
 cd Open-Drive
 packaging/macos/setup.sh "/Volumes/MyDrive/OpenDrive"
 ```
-The script installs `nim openssl@3 argon2 node python@3` with Homebrew, builds (`make all`), copies `opend odctl odmount` to `/usr/local/bin`, and registers a background
+The script installs `nim openssl@3 argon2` with Homebrew, builds (`make all`; the UI is prebuilt), copies `opend odctl odmount` to `/usr/local/bin`, and registers a background
 service (`/Library/LaunchDaemons/com.opendrive.opend.plist`) that **runs as you** (so files on the drive belong to you) and restarts if it stops. Read its output; run the
 commands by hand if you prefer. Why Homebrew's OpenSSL: macOS's own `openssl` is LibreSSL, which lacks things Open Drive needs, so the service is pointed at OpenSSL 3.
 
