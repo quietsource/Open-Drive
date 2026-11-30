@@ -1,0 +1,19 @@
+# docker compose up -d && docker compose logs opend      <- the log shows the address and the first-time setup code
+services:
+  opend:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - opendrive-data:/data
+    ports:
+      - "7778:7778"             # the drive, for every device on your network
+      - "7777:7777"             # redirect + certificate help page
+      - "127.0.0.1:7779:7779"   # admin panel: reachable from THIS computer only (set OPENDRIVE_ADMIN_FROM_LAN=1 to administer from any device)
+    environment:
+      # Addresses people will type that the container cannot see on its own (must be private-range IPs / .local names):
+      OPENDRIVE_EXTRA_IPS: "192.168.1.50"          # <- this computer's LAN address
+      # OPENDRIVE_PUBLIC_HOST: "mac-mini.local"
+      # OPENDRIVE_ADMIN_FROM_LAN: "1"
+    # Linux hosts only: `network_mode: host` instead of `ports:` also lets mDNS announce the drive.
+volumes:
+  opendrive-data:

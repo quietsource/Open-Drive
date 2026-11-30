@@ -24,6 +24,12 @@ extension blacklists, path-length caps, full-file re-uploads or conflict explosi
 Listeners: `:7778` TLS 1.3 (LAN) · `127.0.0.1:7779` TLS 1.3 (admin; non-localhost `Host` refused) · `:7777` plain HTTP = permanent `308` redirect to TLS
 plus the *public* CA certificate and a `/pair` instructions page. Nothing else listens (verified by test). UDP 5353 for mDNS.
 
+### 2.1 First run, platforms, clients
+- `opend` with no arguments runs: it creates the CA, certificates and database itself (default data directory per OS/user, `OPENDRIVE_*` environment overrides) and, while no user exists, prints a one-time **setup code**. The first visitor creates the owner at `/setup`: no code is needed at the loopback admin address, the printed code is required from any other device. Setup then closes permanently.
+- **Any device with a browser is a full client**; the native client is optional and only adds a mounted drive or synced folder.
+- Host platforms: Linux (tested), macOS (same source, unverified), Linux VM, Docker; native Windows is not built (see STATUS.md).
+- `[server] admin_bind` / `admin_from_lan` and `extra_ips` / `public_host` exist for headless hosts, containers and NAT'd VMs; the defaults keep administration on the host's loopback.
+
 ## 3. Storage layout (`[storage] root`, default `/var/lib/opendrive`)
 ```
 blocks/ab/cd/<sha256>   chunks >= 128 KiB, content-addressed, immutable

@@ -10,6 +10,8 @@ Windows machine available**, so anything macOS/Windows-specific is written but u
 | `tests/e2e.py` (`make test-server`) | transport gates, identity, files/chunking, search, sharing, ODS/1 sync, conflicts, WebDAV, pairing, revocation, WebSocket, egress surface, mDNS payload | 125 / 125 |
 | `tests/client_e2e.py` (`make test-client`) | `odmount`: pairing, mirror (push, pull, delta, live inotify, renames, conflicts, symlink/hardlink/mode/xattr), FUSE mount (read, write, rename, truncate, delete), revocation | 38 / 38 |
 | `tests/policy_e2e.py` (`make test-policy`) | `require_totp` enforcement, TOTP, SMTP invite delivery against a fake SMTP server | 13 / 13 |
+| `tests/setup_e2e.py` (`make test-setup`) | zero-config first run: no config/`init`; setup code from LAN, no code on loopback; setup closes after the owner exists; opt-in LAN admin | 24 / 24 |
+| `tests/ui_journey.mjs` (real Chromium) | a browser with nothing installed: set up the owner, upload, download byte-identical, owner invites a second person, second person signs up on a phone-sized screen and uploads, isolation between users, no third-party requests | 9 / 9 |
 | `tests/ui.mjs` (real Chromium) | login/invite, upload, preview, grid/list, context menu, details, theming (light/dark/seed), trash, search, a11y names, phone width, RTL, **zero outbound requests** | 18 / 18 |
 
 The CI-gate tests named in the spec exist and pass: `tls_version_is_13` (TLS 1.2/1.1 refused), `no_weak_suites` (a suite outside the
@@ -98,3 +100,17 @@ These are deliberate. Most fix problems in the spec itself; a few are honest sco
 - Service worker: served and registered by the app, but could not be exercised in the headless test (needs a browser that trusts the CA).
 - On-demand mount is single-threaded (libfuse `-s`) and writes are committed whole-file-on-close (chunk delta applies to the upload, not to
   in-place block writes); there is no placeholder-file integration with Finder/Explorer.
+
+## Hosting platforms (what is actually true)
+| Host | Verified | Notes |
+|---|---|---|
+| Linux | **yes** (all suites) | |
+| macOS | **no** | Compiles from the same sources in principle (`caffeinate`, `getifaddrs`, `fsync` paths are POSIX/macOS-aware) but was never built or run. `build-pkg.sh`, the launchd plist and `od-agent` are untested. |
+| Linux VM on macOS/Windows | by analogy | Bridged network works like bare metal. With NAT the VM cannot see the address clients use, so set `OPENDRIVE_EXTRA_IPS` (certificate SAN) and reach it by that IP. mDNS does not cross NAT. |
+| Docker | **no** (recipe only) | `Dockerfile` / `docker-compose.yml` follow the zero-config path; the admin listener is published to the Docker host's loopback only. |
+| Windows native | **no, not built** | Blockers, in order: (1) certificate generation shells out to the `openssl` CLI, which Windows lacks — needs in-process X.509 via libcrypto (also removes a runtime dependency everywhere); (2) interface enumeration uses `getifaddrs` (needs `GetAdaptersAddresses`); (3) mDNS socket options (`SO_REUSEPORT`) and multicast join differ on Winsock; (4) `fsync`/sleep-assertion equivalents (`FlushFileBuffers`, `SetThreadExecutionState`); (5) shipping OpenSSL/SQLite/argon2 DLLs and a mingw or MSVC build; (6) a Windows machine or CI runner to test it on. Until then Windows users run the Docker image or a WSL2 distro; Windows *clients* need nothing (browser, or WebDAV for a drive letter). |
+
+**Clients:** any device with a browser and a network path to the host is a full client (browse, upload, download, preview, search, share, trash,
+version restore, invite acceptance, 2FA, theme). `odmount` is optional and only adds a mounted drive or synced folder. One unavoidable first-visit step:
+the host is its own CA, so a browser shows a one-time certificate warning unless the CA is trusted on that device; a publicly trusted certificate would
+avoid it but needs a domain and internet access, which this LAN-first design does not assume.

@@ -6,6 +6,7 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/files' },
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+    { path: '/setup', name: 'setup', component: () => import('./views/SetupView.vue'), meta: { public: true } },
     { path: '/invite', name: 'invite', component: () => import('./views/LoginView.vue'), meta: { public: true } },
     { path: '/files/:path(.*)*', name: 'files', component: () => import('./views/FilesView.vue') },
     { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
@@ -20,6 +21,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const auth = useAuth()
   if (!auth.ready) await auth.refresh()
+  if (!auth.authed && auth.setupNeeded && to.name !== 'setup') return { name: 'setup' }      // brand-new host: create the owner
+  if (to.name === 'setup' && !auth.setupNeeded) return { name: auth.authed ? 'files' : 'login' }
   if (!to.meta.public && !auth.authed) return { name: 'login', query: to.fullPath !== '/files' ? { next: to.fullPath } : {} }
   if (to.meta.public && auth.authed) return { name: 'files' }
   if (to.meta.admin && !auth.admin) return { name: 'files' }

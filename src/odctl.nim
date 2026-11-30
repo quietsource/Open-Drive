@@ -54,7 +54,7 @@ proc usage() =
 
 Global options: --config FILE (default /etc/opendrive/opend.toml)  --root DIR (storage root)"""
 
-var cfgPath = "/etc/opendrive/opend.toml"
+var cfgPath = defaultConfigPath()
 var rootOverride = ""
 var flags: Table[string, string]
 var args: seq[string]
@@ -79,7 +79,7 @@ proc cmdInit() =
   if email.len == 0: die "--admin-email is required"
   if not validEmail(email): die "invalid email address"
   var cfg = loadConfig(cfgPath, rootOverride)
-  if not fileExists(cfgPath):
+  if cfgPath.len > 0 and not fileExists(cfgPath):
     try:
       createDir(parentDir(cfgPath))
       writeFile(cfgPath, DefaultConfig.replace("$ROOT", cfg.root))
@@ -102,7 +102,7 @@ proc cmdInit() =
   echo "\nOpen Drive initialised in ", cfg.root
   echo "CA fingerprint (sha256): ", certFingerprint(pp.caPem)
   echo "\nOwner invite for ", email, " (valid ", cfg.inviteTtlMin, " minutes, single use):\n\n    ", code
-  echo "\nStart the daemon:  opend --config ", cfgPath
+  echo "\nStart the daemon:  opend", (if cfgPath.len > 0: " --config " & cfgPath else: "")
   echo "Redeem the invite at  https://localhost:", cfg.portAdmin, "/invite  (admin panel) or https://", hostLabel(), ".local:", cfg.portTls, "/invite"
 
 proc cmdStatus() =

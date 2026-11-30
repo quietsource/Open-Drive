@@ -1,6 +1,6 @@
 ## opend — Open Drive core daemon.
 import std/[asyncdispatch, asyncnet, os, strutils, tables, json, parseopt, osproc, times, nativesockets]
-import odcore/[cli, tree, config, sqlite, schema, blockstore, chunker, pki, tlsutil, util, identity, netif, gc, ffi]
+import odcore/[setup, cli, tree, config, sqlite, schema, blockstore, chunker, pki, tlsutil, util, identity, netif, gc, ffi]
 import opend/[http, ws, state, auth, files, dav, admin, assets, mdns]
 
 const Version = "1.0.0"
@@ -83,6 +83,7 @@ proc handler(r: Request) {.async.} =
     of "sync":
       if after == "stream": await handleWs(r) else: await handleApiMisc(r, seg, after)
     of "admin": await handleAdmin(r, after)
+    of "setup": await handleSetup(r)
     else: raise httpErr(404, "not found")
   elif p == "/ws": await handleWs(r)
   elif p == "/dav" or p.startsWith("/dav/"): await handleDav(r)
@@ -94,11 +95,14 @@ proc currentSans(): (seq[string], seq[string]) =
   let instanceId = app.db.one("SELECT v FROM meta WHERE k='instance_id'").join("")
   var dns = @[hostLabel() & ".local", "localhost", instanceId & ".opendrive.internal"]
   if app.cfg.publicHost.len > 0 and app.cfg.publicHost notin dns: dns.add app.cfg.publicHost
-  (dns, certIps())
+  var ips = certIps()
+  for x in app.cfg.extraIps:
+    if inCaConstraints(x) and x notin ips: ips.add x
+  (dns, ips)
 
 proc ensureCerts() =
+  if ensureCA(app.cfg, app.db): stderr.writeLine "first run: created the host certificate authority"
   let (dns, ips) = currentSans()
-  if not fileExists(app.pp.caPem): quit "No CA found in " & app.cfg.certDir & ". Run: odctl init --admin-email you@example.com", 2
   # Rotation is transparent: when interface addresses change, a new leaf is issued by the same
   # pinned CA, so clients keep working without re-pairing.
   if not certCoversNames(app.pp.hostPem, dns, ips):
@@ -133,7 +137,7 @@ proc housekeeping() {.async.} =
     except CatchableError as e: stderr.writeLine "housekeeping: " & e.msg
 
 proc main() {.async.} =
-  var cfgPath = "/etc/opendrive/opend.toml"
+  var cfgPath = defaultConfigPath()
   var rootOverride = ""
   let (_, fl) = parseCli(["config", "root"])
   let dumpMdns = "mdns-dump" in fl
@@ -159,7 +163,7 @@ proc main() {.async.} =
 
   let lan = Listener(bindAddr: cfg.bindAddr, port: cfg.portTls, name: "tls",
                      ctx: serverContext(app.pp.hostPem, app.pp.hostKey, app.pp.caPem))
-  let adm = Listener(bindAddr: "127.0.0.1", port: cfg.portAdmin, name: "admin", admin: true,
+  let adm = Listener(bindAddr: cfg.adminBind, port: cfg.portAdmin, name: "admin", admin: true,
                      ctx: serverContext(app.pp.adminPem, app.pp.adminKey, app.pp.caPem))
   let plain = Listener(bindAddr: cfg.bindAddr, port: cfg.portHttp, name: "http-redirect")
   let noop = proc(r: Request) = discard
@@ -178,9 +182,22 @@ proc main() {.async.} =
     if findExe("caffeinate").len > 0:
       discard startProcess("caffeinate", args = ["-i", "-s", "-w", $getCurrentProcessId()], options = {poUsePath})
 
-  stderr.writeLine "opend " & Version & " listening: https " & cfg.bindAddr & ":" & $cfg.portTls & ", admin 127.0.0.1:" & $cfg.portAdmin &
-                   ", redirect :" & $cfg.portHttp & " | TLS1.3 only" & (if pqEnabled: " + PQ hybrid" else: "") & " | fts=" & $fts
-  stderr.writeLine "CA fingerprint (sha256): " & app.caFp
+  let ips = localIPv4s()
+  let hostName = hostLabel() & ".local"
+  stderr.writeLine "opend " & Version & " | TLS1.3 only" & (if pqEnabled: " + PQ hybrid" else: "") & " | data: " & cfg.root
+  stderr.writeLine ""
+  stderr.writeLine "  Open Drive is running."
+  stderr.writeLine "  On this computer : https://localhost:" & $cfg.portAdmin & "/   (admin panel, this computer only)"
+  stderr.writeLine "  From any device  : https://" & (if cfg.publicHost.len > 0: cfg.publicHost else: hostName) & ":" & $cfg.portTls & "/" &
+                   (if cfg.extraIps.len > 0: "   or   https://" & cfg.extraIps[0] & ":" & $cfg.portTls & "/" elif ips.len > 0: "   or   https://" & ips[0] & ":" & $cfg.portTls & "/" else: "")
+  if userCount(app.db) == 0:
+    stderr.writeLine ""
+    stderr.writeLine "  FIRST-TIME SETUP: open either address above and create the owner account."
+    stderr.writeLine "  Setup code (needed from other devices; not needed at localhost): " & newSetupCode(app.db)
+  stderr.writeLine ""
+  stderr.writeLine "  Browsers show a one-time certificate warning (this host is its own certificate authority)."
+  stderr.writeLine "  Verify it matches this fingerprint, then continue:  " & app.caFp
+  stderr.writeLine "  To remove the warning permanently, see http://" & hostName & ":" & $cfg.portHttp & "/pair"
   while true: await sleepAsync(3_600_000)
 
 waitFor main()

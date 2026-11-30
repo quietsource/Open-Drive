@@ -1,4 +1,5 @@
 <script setup>
+const location = window.location   // templates cannot see browser globals
 import { ref, computed, onMounted } from 'vue'
 import Icon from '../components/Icon.vue'
 import QrCode from '../components/QrCode.vue'
@@ -49,6 +50,8 @@ const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t(
     <section class="card col" aria-labelledby="s-tree"><h2 id="s-tree">{{ t('settings.tree') }}</h2>
       <label class="row"><span class="switch"><input type="checkbox" :checked="auth.user.caseSensitive" @change="toggleCase" /><span /></span>{{ t('settings.caseSensitive') }}</label>
       <p v-if="auth.usage" class="muted">{{ t('settings.usage') }}: {{ t('settings.usage.v', { files: auth.usage.files, size: bytes(auth.usage.bytes) }) }}</p></section>
+    <section class="card col" aria-labelledby="s-cert"><h2 id="s-cert">{{ t('cert.title') }}</h2><p class="muted">{{ t('cert.body') }}</p>
+      <div><a class="btn tonal" :href="`http://${location.hostname}:7777/pair`">{{ t('cert.link') }}</a></div></section>
     <section class="card col" aria-labelledby="s-dev"><h2 id="s-dev">{{ t('settings.devices') }}</h2><p class="muted">{{ t('settings.devices.hint') }}</p>
       <div v-if="pair" class="row wrap"><QrCode :value="pair.uri" /><div class="col"><code class="code">{{ pair.code }}</code><span class="muted">{{ t('admin.fingerprint') }}</span><span class="mono">{{ pair.ca_fingerprint }}</span></div></div>
       <div><button class="btn tonal" @click="makePair">{{ t('settings.devices.make') }}</button></div></section>

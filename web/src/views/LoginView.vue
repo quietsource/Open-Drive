@@ -1,4 +1,5 @@
 <script setup>
+const location = window.location   // templates cannot see browser globals
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
@@ -36,6 +37,7 @@ async function submit() {
         <p v-if="err" class="err-text" role="alert">{{ err }}</p>
         <button class="btn filled" :disabled="busy" type="submit">{{ tab === 'signin' ? t('auth.signin') : t('auth.continue') }}</button>
       </form>
+      <p class="muted help"><a :href="`http://${location.hostname}:7777/pair`">{{ t('cert.link') }}</a></p>
       <label class="lang muted"><Icon name="material-symbols:language" :size="18" />
         <select :value="locale" :aria-label="t('settings.language')" @change="setLocale($event.target.value)"><option v-for="[k, n] in locales" :key="k" :value="k">{{ n }}</option></select></label>
     </main>

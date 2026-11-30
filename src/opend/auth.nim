@@ -1,6 +1,6 @@
 ## Authentication, sessions, pairing, rate limits, CSRF.
 import std/[asyncdispatch, json, strutils, tables, base64, os]
-import ../odcore/[sqlite, identity, util, ffi, pki, tree, config, schema]
+import ../odcore/[sqlite, identity, util, ffi, pki, tree, config, schema, setup]
 import http, state
 
 var dummyHash = ""
@@ -74,7 +74,7 @@ proc authenticate*(r: Request, allowBasic = false) =
   raise httpErr(401, "authentication required")
 
 proc requireAdmin*(r: Request) =
-  if not r.admin: raise httpErr(404, "not found")          # admin API only exists on the loopback listener
+  if not r.admin and not app.cfg.adminFromLan: raise httpErr(404, "not found")   # by default the admin API only exists on the loopback listener
   authenticate(r)
   if r.session.user.role notin ["owner", "admin"]: raise httpErr(403, "admin role required")
 
@@ -154,10 +154,10 @@ proc handleAuth*(r: Request, sub: string) {.async.} =
         if e.status == 403: raise
       if ok:
         await r.respondJson(200, $(%*{"authenticated": true, "user": userJson(r.session.user), "csrf": r.session.csrf,
-                                       "admin": r.admin and r.session.user.role in ["owner", "admin"], "instance": app.cfg.instanceName,
+                                       "admin": (r.admin or app.cfg.adminFromLan) and r.session.user.role in ["owner", "admin"], "instance": app.cfg.instanceName,
                                        "requireTotp": app.cfg.requireTotp, "needs2fa": app.cfg.requireTotp and not r.session.user.totpEnabled}))
       else:
-        await r.respondJson(200, $(%*{"authenticated": false, "instance": app.cfg.instanceName, "admin": r.admin}))
+        await r.respondJson(200, $(%*{"authenticated": false, "instance": app.cfg.instanceName, "admin": r.admin, "setupNeeded": userCount(app.db) == 0}))
   of "password":
     authenticate(r)
     let b = await parseJsonBody(r)
@@ -263,3 +263,25 @@ proc handlePair*(r: Request, sub: string) {.async.} =
     let host = r.header("host").split(':')[0]
     await r.respondJson(200, $(%*{"code": formatCode(t), "uri": pairUri(host, t), "expires_in": 600, "ca_fingerprint": app.caFp}))
   else: raise httpErr(404, "not found")
+
+# ---- first-run setup: create the owner from the browser ----------------------------------------
+proc handleSetup*(r: Request) {.async.} =
+  ## Available only while the instance has no users. From the loopback admin listener no code is
+  ## needed; from the LAN the one-time code printed on the host's console/log is required.
+  let needed = userCount(app.db) == 0
+  if r.meth == "GET":
+    await r.respondJson(200, $(%*{"needed": needed, "codeRequired": not r.admin})); return
+  if r.meth != "POST": raise httpErr(405, "GET or POST")
+  if not needed: raise httpErr(409, "already set up")
+  let ip = clientIp(r)
+  if rateLimited("setup-ip:" & ip, 10, 600): raise httpErr(429, "too many attempts")
+  let b = await parseJsonBody(r)
+  if not r.admin and not setupCodeOk(app.db, jstr(b, "code")):
+    audit("setup.fail", jstr(b, "email"), ip)
+    raise httpErr(403, "setup code not accepted — it is printed in the host's console / log")
+  var u: User
+  try: u = createOwner(app.db, jstr(b, "email"), jstr(b, "password"))
+  except AuthError as e: raise httpErr(if e.msg == "already set up": 409 else: 400, e.msg)
+  audit("setup.owner", u.email, ip)
+  setWebSession(r, u.id)
+  await r.respondJson(200, $(%*{"user": userJson(u)}))

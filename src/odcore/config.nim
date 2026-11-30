@@ -1,10 +1,14 @@
 import std/[os, strutils]
 import toml
+when defined(posix): import std/posix
 
 type Config* = object
   path*: string
   bindAddr*: string
   portHttp*, portTls*, portAdmin*: int
+  adminBind*: string
+  adminFromLan*: bool
+  extraIps*: seq[string]       # addresses clients use that the host cannot see itself (NAT'd VM, container)
   instanceName*: string
   publicHost*: string
   root*: string
@@ -18,18 +22,38 @@ type Config* = object
   conflictPolicy*: string
   requireTotp*: bool
 
+proc defaultRoot*(): string =
+  ## Where data lives when nothing is configured. System-wide when running as a service/root,
+  ## otherwise inside the user's own profile, so "just run it" works without privileges.
+  when defined(windows): getEnv("ProgramData", "C:\\ProgramData") / "OpenDrive"
+  elif defined(posix):
+    if getuid() == 0: "/var/lib/opendrive"
+    elif defined(macosx): getHomeDir() / "Library" / "Application Support" / "OpenDrive"
+    else: (if getEnv("XDG_DATA_HOME").len > 0: getEnv("XDG_DATA_HOME") else: getHomeDir() / ".local" / "share") / "opendrive"
+  else: getHomeDir() / ".opendrive"
+
+proc defaultConfigPath*(): string =
+  ## /etc/opendrive/opend.toml when present; otherwise "" (built-in defaults, no file needed)
+  let sys = when defined(windows): getEnv("ProgramData", "C:\\ProgramData") / "OpenDrive" / "opend.toml" else: "/etc/opendrive/opend.toml"
+  if fileExists(sys): sys else: ""
+
+proc envInt(k: string, d: int): int = (try: parseInt(getEnv(k)) except ValueError: d)
+
 proc loadConfig*(path: string, rootOverride = ""): Config =
   var t: Toml
   if path.len > 0 and fileExists(path): t = parseToml(readFile(path))
   result = Config(
     path: path,
     bindAddr: t.getStr("server.bind", "0.0.0.0"),
-    portHttp: t.getInt("server.port_http", 7777),
-    portTls: t.getInt("server.port_tls", 7778),
-    portAdmin: t.getInt("server.port_admin", 7779),
+    portHttp: envInt("OPENDRIVE_PORT_HTTP", t.getInt("server.port_http", 7777)),
+    portTls: envInt("OPENDRIVE_PORT_TLS", t.getInt("server.port_tls", 7778)),
+    portAdmin: envInt("OPENDRIVE_PORT_ADMIN", t.getInt("server.port_admin", 7779)),
+    adminFromLan: (if getEnv("OPENDRIVE_ADMIN_FROM_LAN").len > 0: getEnv("OPENDRIVE_ADMIN_FROM_LAN") in ["1", "true"] else: t.getBool("server.admin_from_lan", false)),
+    adminBind: getEnv("OPENDRIVE_ADMIN_BIND", t.getStr("server.admin_bind", "127.0.0.1")),
     instanceName: t.getStr("server.instance_name", "Open Drive"),
-    publicHost: t.getStr("server.public_host", ""),
-    root: t.getStr("storage.root", "/var/lib/opendrive"),
+    publicHost: getEnv("OPENDRIVE_PUBLIC_HOST", t.getStr("server.public_host", "")),
+    extraIps: (let raw = getEnv("OPENDRIVE_EXTRA_IPS", t.getStr("server.extra_ips", "")); var l: seq[string]; (for x in raw.split({',', ' '}): (if x.len > 0: l.add x)); l),
+    root: getEnv("OPENDRIVE_ROOT", t.getStr("storage.root", defaultRoot())),
     maxCacheGb: t.getInt("storage.max_cache_gb", 0),
     smtpHost: t.getStr("identity.smtp_host", ""), smtpUser: t.getStr("identity.smtp_user", ""),
     smtpPass: t.getStr("identity.smtp_pass", ""), smtpFrom: t.getStr("identity.smtp_from", ""),

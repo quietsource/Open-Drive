@@ -17,34 +17,62 @@ Identity is **email-based and admin-provisioned**. Implemented in Nim (backend, 
 > ~80 MB/s ingest on a 4-vCPU VM), every deviation from the original spec, and what is not implemented (Windows client, macOS mount, FSEvents,
 > `od-agent`/`.pkg` untested).
 
-## Quick start (Linux or macOS host)
+## Quick start
 
-Requirements: Nim ≥ 2.0, OpenSSL 3, SQLite3 (FTS5), libargon2, Node ≥ 18 + Python 3 to build the UI, `openssl` CLI at runtime;
-libfuse3 for `odmount mount` on Linux. No Nim packages are needed (standard library only).
+**Host (the always-on machine): run one program.**
 
 ```sh
-make                                   # builds the SPA, embeds it, builds bin/opend bin/odctl bin/odmount
-sudo bin/odctl init --admin-email you@example.com     # CA, certificates, owner invite code
-sudo bin/opend --config /etc/opendrive/opend.toml     # or install packaging/linux/opend.service / the launchd plist
+opend            # no config file, no `init`, no flags. Creates its own CA, certificates and database on first run.
+```
+It prints where it is and a first-time setup code:
+```
+  Open Drive is running.
+  On this computer : https://localhost:7779/   (admin panel, this computer only)
+  From any device  : https://mac-mini.local:7778/   or   https://192.168.1.50:7778/
+  FIRST-TIME SETUP: open either address above and create the owner account.
+  Setup code (needed from other devices; not needed at localhost): K7QD-4XNM-PA2R
 ```
 
-1. Open `https://localhost:7779/invite` on the host (the loopback admin panel), enter the email and the printed one-time code, choose a password.
-2. **Add people:** Admin → People → *Add email* (or `odctl user add alice@example.com`). They get a one-time code (10 min); if SMTP is configured they get an e-mail with a link instead.
-3. **Trust the host on another machine:** open `http://<host>:7777/pair`, download the CA, **compare its SHA-256 fingerprint with `odctl status`**, install it (commands are on the page).
-   Then browse to `https://<host>.local:7778/`.
-4. **Pair a computer:** Settings → *Add a device* (or `odctl pair alice@example.com`) shows a QR + 16-character code, then on the client:
-   ```sh
-   odmount pair XXXX-XXXX-XXXX-XXXX --host mac-mini.local        # or: odmount pair 'opendrive://pair?...'
-   odmount mirror ~/OpenDrive            # full local copy, live, bidirectional
-   odmount mount  ~/Drive                # on-demand drive (Linux/FUSE); files hydrate when opened
-   ```
-   Any OS can instead map `https://<host>.local:7778/dav/` as a network drive with an app password (Settings → Network drive).
+**Any other device (phone, tablet, laptop, anything with a browser): open that address. Nothing to install.**
+1. Browsers show a certificate warning **once** (the host is its own certificate authority). Check the fingerprint against the host's console and continue.
+   To remove the warning for good, follow *Trust this host on this device* on the login page — optional.
+2. First visit: create the owner account (setup code from the host's console). After that the setup page is gone forever.
+3. Add people by email at `https://localhost:7779/admin` on the host (or from any device if you set `OPENDRIVE_ADMIN_FROM_LAN=1`). They get a one-time code,
+   open the same address, choose a password, and can upload, download, preview, search, share and restore — all in the browser.
+
+**Optional native client** (only for a real mounted drive or a synced folder — never required for any Open Drive feature):
+```sh
+odmount pair XXXX-XXXX-XXXX-XXXX --host mac-mini.local      # code from Settings -> Add a device
+odmount mirror ~/OpenDrive     # a folder kept in sync, live (Linux/macOS source; tested on Linux)
+odmount mount  ~/Drive         # on-demand drive: files download when opened (Linux/FUSE)
+```
+Or skip the client and map `https://<host>.local:7778/dav/` as a network drive in any OS (Settings -> Network drive).
+
+### Where the host can run
+
+| Host | Status |
+|---|---|
+| **Linux** (bare metal or VM) | native, fully tested |
+| **macOS** | same source, native build expected to work; **not verified** (no Mac available); launchd/`.pkg` packaging untested |
+| **Linux VM on macOS/Windows** | works like Linux. Bridged networking is easiest; with NAT set `OPENDRIVE_EXTRA_IPS=<the Mac/PC LAN address>` |
+| **Docker** (Docker Desktop on Windows/macOS, NAS, servers) | `docker compose up -d`; **Dockerfile untested** (no Docker available here) |
+| **Windows, native `opend.exe`** | **not built.** Run it through Docker Desktop or WSL2 today. See `docs/STATUS.md` for what a native port needs |
+
+Zero-config defaults: data in `/var/lib/opendrive` (root) or your user profile (`~/.local/share/opendrive`, `~/Library/Application Support/OpenDrive`, `%ProgramData%\OpenDrive`);
+ports 7778 (drive), 7777 (redirect + certificate help), 7779 (admin). Override with `/etc/opendrive/opend.toml` or the `OPENDRIVE_*` environment variables
+(`ROOT`, `PORT_TLS`, `PORT_HTTP`, `PORT_ADMIN`, `ADMIN_BIND`, `ADMIN_FROM_LAN`, `PUBLIC_HOST`, `EXTRA_IPS`).
+
+### Building
+
+Nim >= 2.0, OpenSSL 3, SQLite3 (FTS5), libargon2, Node >= 18 + Python 3 (UI build), the `openssl` CLI at runtime; libfuse3 for `odmount mount`. No Nim packages.
+`make` builds the UI, embeds it, and produces `bin/opend bin/odctl bin/odmount`.
 
 ## Testing
 
 ```sh
-make test          # server (125 checks) + client incl. FUSE (38) + policy (13)
-node tests/ui.mjs <invite-code>      # browser checks against a running daemon (needs Playwright + Chromium)
+make test          # server (125) + client incl. FUSE (38) + policy (13) + zero-config setup (24)
+node tests/ui_journey.mjs   # a browser with nothing installed: set up, upload, download, invite a phone-sized second user (9)
+node tests/ui.mjs <invite-code>      # broader browser checks against a running daemon (18)
 make bench         # prints real throughput/latency/memory numbers; asserts nothing
 ```
 
