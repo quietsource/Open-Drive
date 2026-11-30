@@ -29,7 +29,7 @@ function key(e) {
 </template>
 <style scoped>
 .dlg { position: fixed; z-index: 41; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
-  background: var(--md-surface-container-high); border-radius: var(--r-xl); padding: 24px; box-shadow: 0 8px 24px rgba(0,0,0,.25); animation: rise .25s var(--ease-em); }
+  background: var(--float-bg); border: 1px solid var(--float-border); border-radius: 28px; padding: 24px; box-shadow: var(--float-shadow); animation: rise .25s var(--ease-em); }
 :dir(rtl).dlg { translate: 50% -50%; }
 .dlg.wide { width: min(880px, calc(100vw - 32px)); }
 .dlg-title { margin-bottom: 16px; } .dlg-body { overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 4px; margin: -4px; }

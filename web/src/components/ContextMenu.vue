@@ -35,10 +35,10 @@ function key(e) {
   </Teleport>
 </template>
 <style scoped>
-.menu { position: fixed; z-index: 50; min-width: 220px; padding: 8px 0; background: var(--md-surface-container); border-radius: var(--r-xs); box-shadow: 0 2px 6px rgba(0,0,0,.2), 0 8px 16px rgba(0,0,0,.14); outline: 0; animation: rise .15s var(--ease-em); }
-.mi { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 16px; border: 0; background: transparent; cursor: pointer; text-align: start; color: var(--md-on-surface); }
+.menu { position: fixed; z-index: 50; min-width: 240px; padding: 8px; background: var(--float-bg); border: 1px solid var(--float-border); border-radius: 20px; box-shadow: var(--float-shadow); outline: 0; animation: rise .15s var(--ease-em); }
+.mi { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: transparent; cursor: pointer; text-align: start; color: var(--md-on-surface); }
 .mi.act, .mi:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); } .mi.danger { color: var(--md-error); }
 .mi :deep(.ico) { color: var(--md-on-surface-variant); } .mi.danger :deep(.ico) { color: var(--md-error); }
 kbd { font: 12px var(--font); color: var(--md-on-surface-variant); }
-hr { border: 0; border-top: 1px solid var(--md-outline-variant); margin: 8px 0; }
+hr { border: 0; border-top: 1px solid var(--md-outline-variant); margin: 6px 8px; }
 </style>

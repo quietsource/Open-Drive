@@ -28,7 +28,7 @@ const failed = computed(() => up.items.filter((i) => i.status === 'failed').leng
   </section>
 </template>
 <style scoped>
-.tray { position: fixed; inset-block-end: 16px; inset-inline-end: 16px; z-index: 35; width: min(400px, calc(100vw - 32px)); background: var(--md-surface-container-high); border-radius: var(--r-lg); box-shadow: 0 4px 16px rgba(0,0,0,.25); overflow: hidden; }
+.tray { position: fixed; inset-block-end: 16px; inset-inline-end: 16px; z-index: 35; width: min(400px, calc(100vw - 32px)); background: var(--float-bg); border: 1px solid var(--float-border); border-radius: 24px; box-shadow: var(--float-shadow); overflow: hidden; }
 header { padding: 8px 8px 8px 20px; cursor: pointer; }
 .prog { height: 4px; background: var(--md-surface-container-highest); } .prog i { display: block; height: 100%; background: var(--md-primary); transition: width .2s linear; }
 ul { list-style: none; margin: 0; padding: 4px 0; max-height: 240px; overflow: auto; } li { padding: 6px 20px; font-size: 13px; }
