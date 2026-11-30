@@ -15,12 +15,10 @@ proc statInfo*(path: string): FInfo =
   result.exists = true
   result.kind = if S_ISDIR(st.st_mode): "dir" elif S_ISLNK(st.st_mode): "symlink" else: "file"
   result.size = int64(st.st_size)
-  when defined(macosx):
-    result.mtimeNs = int64(st.st_mtimespec.tv_sec) * 1_000_000_000 + int64(st.st_mtimespec.tv_nsec)
-    result.birthNs = int64(st.st_birthtimespec.tv_sec) * 1_000_000_000 + int64(st.st_birthtimespec.tv_nsec)
-  else:
-    result.mtimeNs = int64(st.st_mtim.tv_sec) * 1_000_000_000 + int64(st.st_mtim.tv_nsec)
-    result.birthNs = result.mtimeNs
+  # Nim's posix module exposes the nanosecond timestamps as st_mtim on Linux AND macOS (it maps the C name
+  # st_mtimespec itself) and has no birth-time field, so the birth time falls back to the modified time.
+  result.mtimeNs = int64(st.st_mtim.tv_sec) * 1_000_000_000 + int64(st.st_mtim.tv_nsec)
+  result.birthNs = result.mtimeNs
   result.mode = int64(st.st_mode) and 0o7777
   result.ino = int64(st.st_ino); result.dev = int64(st.st_dev); result.nlink = int64(st.st_nlink)
 
