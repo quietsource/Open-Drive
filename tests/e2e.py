@@ -56,9 +56,9 @@ def wait_port(p, t=15):
         except OSError: time.sleep(0.1)
     return False
 
-def boot(chunk_kib=64, extra=""):
+def boot(chunk_kib=64, extra="", storage=""):
     sync = f"[sync]\nchunk_avg_kib_dev={chunk_kib}\n" if chunk_kib else ""
-    open(CFG, "w").write(f'[server]\nport_http={HPORT}\nport_tls={PORT}\nport_admin={APORT}\n[storage]\nroot="{DATA}"\n{sync}[identity]\ninvite_ttl_minutes=10\n{extra}')
+    open(CFG, "w").write(f'[server]\nport_http={HPORT}\nport_tls={PORT}\nport_admin={APORT}\n[storage]\nroot="{DATA}"\n{storage}{sync}[identity]\ninvite_ttl_minutes=10\n{extra}')
     out = odctl("init", "--admin-email", "owner@example.com")
     code = re.search(r"\n\s+([A-Z0-9]{4}(?:-[A-Z0-9]{4}){4})\n", out).group(1)
     log = open(os.path.join(TMP, "opend.log"), "w")

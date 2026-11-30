@@ -30,31 +30,43 @@ plus the *public* CA certificate and a `/pair` instructions page. Nothing else l
 - Host platforms: Linux (tested), macOS (same source, unverified), Linux VM, Docker; native Windows is not built (see STATUS.md).
 - `[server] admin_bind` / `admin_from_lan` and `extra_ips` / `public_host` exist for headless hosts, containers and NAT'd VMs; the defaults keep administration on the host's loopback.
 
-## 3. Storage layout (`[storage] root`, default `/var/lib/opendrive`)
+## 3. Storage layout
+Two separate things, deliberately:
+
+**Your files** are ordinary files and folders in each user's *library folder*: by default `<files>/<email>/`, where `<files>` is `[storage] files` (default `<root>/files`),
+or any existing folder an administrator assigns to a user (used in place, nothing copied). Names, paths, modified times and permission bits are the real ones.
 ```
-blocks/ab/cd/<sha256>   chunks >= 128 KiB, content-addressed, immutable
-packs/pack-NNNNNN       chunks < 128 KiB appended together (index in SQLite)
-index.sqlite            users, devices, sessions, nodes (the tree), versions, change journal, shares, block index/ownership, FTS5
-certs/                  ca.key ca.pem host.key host.pem admin.key admin.pem
-audit.jsonl             append-only audit log
+<library>/                  the user's files, exactly as browsed
+<library>/.opendrive/       hidden, reserved name (not reachable through the API)
+    lib-id                  marker proving this is the library Open Drive indexed (an unplugged/replaced drive is detected)
+    tmp/                    uploads being assembled (renamed into place atomically)
+    versions/               previous contents of overwritten files, plain files
+    trash/                  deleted items (whole folders move as one rename), plain files
 ```
-Chunks are written then fsynced before the metadata that references them commits. `odctl gc` marks every chunk referenced by a node or retained
-version and sweeps the rest (only chunks older than 1 h, so in-flight uploads are safe); `odctl scrub` re-hashes everything; `odctl backup`
-copies chunks first, then a consistent `VACUUM INTO` snapshot of the index.
+**Open Drive's own data** (`[storage] root`): `index.sqlite` (an *index* over the libraries: names, revisions, the change journal, shares, users, devices, FTS5 text index,
+cached chunk lists), `certs/`, `staging/` (chunks of uploads not yet committed, swept after 24 h) and `audit.jsonl`. The index can be rebuilt from the libraries
+(`odctl reindex`); what would be lost is only revision numbers, share rules and trash/version bookkeeping.
+
+Write path: an upload streams into `.opendrive/tmp/`, is verified, then one atomic `rename` puts it in place (readers see the old file or the new one, never half of one).
+Delete, restore, move are single renames. Path resolution refuses any path that crosses a symlink. If the library folder is missing, or lacks its marker while files are
+indexed, the library is **offline** (HTTP 503): nothing is created, deleted or re-indexed, so an unplugged external drive is never mistaken for an empty one.
+Changes made on the host are detected (inotify on Linux, periodic stat-walk everywhere; half-written files wait until they stop changing), journaled and pushed to clients.
+`odctl scrub` fingerprints files and later detects silent corruption (same size and mtime, different bytes); `odctl gc` removes stale staging/temp/orphaned versions;
+`odctl backup` copies the index and certificates (back the plain folders up with any tool).
 
 ## 4. Sync engine (ODS/1)
 | Feature | Behaviour |
 |---|---|
 | Chunking | FastCDC (normalised, gear table from a fixed seed so every implementation cuts identically): min 512 KiB, avg 4 MiB, max 8 MiB — parameters are served by the handshake and used by every client |
-| Delta | only changed chunks move, both directions; clients reuse chunks of the previous local version; rename/move/copy are metadata-only |
+| Delta | only changed chunks move, both directions; clients reuse chunks of the previous local version; chunk boundaries and hashes are computed **from the real files on demand** (cached against size/mtime/inode, invalidated by any host-side edit); a new file can be assembled server-side from chunks of files already in the same library; rename/move are one filesystem rename |
 | Resume | upload is `have` → `PUT chunk` for the missing ones → `commit`; an interrupted transfer repeats only unacknowledged chunks; commit is idempotent |
 | Size / names | no size cap (streamed); no extension filter; paths are bytes, any length the OS allows, stored exact and indexed case-folded; per-user case-sensitivity flag |
 | Metadata | mtime/birthtime (ns), mode (exec bit), symlinks, hardlink groups, xattrs (Linux `user.*`); sparse files are stored dense |
 | Conflicts | per-node revision (`base_rev`) detects concurrent edits; deterministic last-writer-wins on `(mtime, device id)`; the loser is kept as exactly one `.conflicts/<name> (conflict <device> <timestamp>)` per node |
 | Change feed | server journal (`/sync/changes?since=N&wait=30` long-poll, plus WebSocket push); clients behind the 90-day journal floor get `reset` and re-snapshot |
 | Watching | Linux inotify (renames become server-side moves); one catch-up scan at startup; other platforms: 2 s stat-walk fallback |
-| Dedup | chunk-level on disk across all users; **visibility is per user** (a chunk is only reported present to users who uploaded it) |
-| Versions & trash | last 50 versions per path; deleted items stay in trash until purged; restore of a folder restores its subtree |
+| Dedup | **network** dedup only: `have` reports chunks that already exist in the same user's library, so unchanged data is never re-sent. There is no shared chunk store and therefore no cross-user storage dedup (a deliberate trade for plain files) and no way to probe other users' content |
+| Versions & trash | last 50 versions per path (plain files in `.opendrive/versions`); deleted items move to `.opendrive/trash` until purged; restore of a folder restores its subtree; trashing the same name twice keeps both |
 | Transport | ODS/1 is carried over the HTTPS API (HTTP/1.1 keep-alive); not custom binary multiplexing |
 
 ## 5. Identity & access
@@ -74,7 +86,7 @@ copies chunks first, then a consistent `VACUUM INTO` snapshot of the index.
 - **PKI:** a host CA created at init, **name-constrained** to `.local`, `.opendrive.internal`, `localhost` and private/loopback/link-local/CGNAT ranges. The host certificate carries the host's `.local` name and current LAN addresses and is re-issued by the same CA when they change. Device certificates are issued at pairing. Clients pin the CA (no public CA, no ACME, no OCSP).
 - **Mutual TLS** for native clients: a client certificate must chain to the host CA or the handshake fails; revoked devices are refused before any request is served.
 - **mDNS** (`_opendrive._tcp`) publishes only `{name, port, CA fingerprint}` (tested). It is not a trust anchor.
-- Not provided: hiding message sizes/timing (no padding); at-rest encryption (use FileVault).
+- Not provided: hiding message sizes/timing (no padding); at-rest encryption inside Open Drive (files are plain on purpose; use FileVault/BitLocker/LUKS).
 
 ### 6.1 Pairing (trust bootstrap)
 1. The user (Settings → Add a device) or admin (`odctl pair`) creates a pairing secret: 80 bits, 10 minutes, single use, shown as a QR (`opendrive://pair?host=…&port=7778&fp=<CA sha256>&tok=<secret>`) and as `XXXX-XXXX-XXXX-XXXX`.
@@ -121,7 +133,8 @@ instance_name = "Open Drive"
 
 [storage]
 root = "/var/lib/opendrive"
-max_cache_gb = 0
+files = ""               # parent of per-user folders (default <root>/files); an explicit path must already exist
+rescan_seconds = 60       # safety re-scan for host-side changes (Linux also uses inotify)
 
 [identity]
 smtp_host = ""             # empty = never any outbound connection
@@ -135,7 +148,6 @@ invite_ttl_minutes = 10
 chunk_min_kib = 512
 chunk_avg_mib = 4
 chunk_max_mib = 8
-pack_small_files = true
 conflict_policy = "lww-keep-both"
 
 [security]

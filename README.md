@@ -1,13 +1,13 @@
 # Open Drive
 
 Self-hosted, LAN-first file sync & storage for an always-on Mac (or Linux box) — a Nextcloud alternative that is **one daemon**, speaks
-**TLS 1.3 only**, syncs **at the block level with no size or extension caps**, and gives clients a **real mounted drive**.
+**TLS 1.3 only**, keeps your files as **ordinary files and folders on the host**, syncs **at the block level with no size or extension caps**, and gives clients a **real mounted drive**.
 Identity is **email-based and admin-provisioned**. Implemented in Nim (backend, CLI, client) with a Vue 3 Material You front end.
 
 | Binary | Role |
 |---|---|
 | `opend` | the daemon: HTTPS API + WebSocket, embedded SPA, ODS/1 sync, WebDAV, mDNS, identity |
-| `odctl` | admin CLI: init, users/invites, devices, pairing codes, gc, scrub, backup, audit |
+| `odctl` | admin CLI: users/invites, devices, pairing codes, use-an-existing-folder, reindex, gc, scrub, backup, audit |
 | `odmount` | client: `pair`, `mirror` (full local copy, live) and `mount` (on-demand FUSE drive, Linux) |
 | `od-agent` | macOS menu-bar status/pairing QR (Swift source; **unbuilt**, see `docs/STATUS.md`) |
 
@@ -58,9 +58,33 @@ Or skip the client and map `https://<host>.local:7778/dav/` as a network drive i
 | **Docker** (Docker Desktop on Windows/macOS, NAS, servers) | `docker compose up -d`; **Dockerfile untested** (no Docker available here) |
 | **Windows, native `opend.exe`** | **not built.** Run it through Docker Desktop or WSL2 today. See `docs/STATUS.md` for what a native port needs |
 
-Zero-config defaults: data in `/var/lib/opendrive` (root) or your user profile (`~/.local/share/opendrive`, `~/Library/Application Support/OpenDrive`, `%ProgramData%\OpenDrive`);
+Zero-config defaults: app data (index, certificates) in `/var/lib/opendrive` (root) or your user profile (`~/.local/share/opendrive`, `~/Library/Application Support/OpenDrive`, `%ProgramData%\OpenDrive`), and your files in `<that folder>/files/<email>/`;
 ports 7778 (drive), 7777 (redirect + certificate help), 7779 (admin). Override with `/etc/opendrive/opend.toml` or the `OPENDRIVE_*` environment variables
-(`ROOT`, `PORT_TLS`, `PORT_HTTP`, `PORT_ADMIN`, `ADMIN_BIND`, `ADMIN_FROM_LAN`, `PUBLIC_HOST`, `EXTRA_IPS`).
+(`ROOT`, `FILES`, `PORT_TLS`, `PORT_HTTP`, `PORT_ADMIN`, `ADMIN_BIND`, `ADMIN_FROM_LAN`, `PUBLIC_HOST`, `EXTRA_IPS`).
+
+### Where your files live (and what an external drive looks like)
+
+**Your files are ordinary files.** A file uploaded from a phone is a normal file at its real path on the host, readable by Finder, Explorer, a terminal or a backup
+tool; a folder you create is a real folder. Open Drive is a window onto those folders, not a replacement for them:
+
+| You do this | What happens |
+|---|---|
+| Upload from any device | A real file appears in that user's folder on the host, same name, same modified time |
+| Edit/replace through Open Drive | The real file is updated in place; the previous version is kept as a plain file in `.opendrive/versions/` |
+| Delete through Open Drive | The real file moves (instantly) to `.opendrive/trash/`; restore moves it back; "delete forever" removes the bytes |
+| Copy a file into the folder **on the host** | It shows up in Open Drive within about a second (Linux: instantly via inotify; elsewhere within a minute), and syncs to clients |
+| Edit/rename/delete on the host | Open Drive sees it too, and clients receive the change |
+
+**Choose where files live**
+* **A different place for everyone's folders** (e.g. an external drive): `opend --files /Volumes/MyHD/OpenDrive` / `OPENDRIVE_FILES=...` / `[storage] files = "..."`.
+  Each person gets `<that folder>/<email>/`. The folder must already exist; Open Drive will **refuse to start rather than quietly create a new empty library** when the drive is not connected.
+* **Use a folder you already have, in place:** admin panel → People → *Change folder*, or `odctl user folder you@example.com "/Volumes/MyHD/My Photos"`.
+  Nothing is copied, moved or deleted: the files that are already there simply appear. (You can also pick one during first-time setup.)
+* If a library's folder disappears later (drive unplugged, renamed), that library answers "offline" and its index is kept; it is never treated as empty. Reconnect and it resumes.
+
+`.opendrive/` (hidden, inside each library folder) holds only Open Drive's trash, old versions and temp files. Leave it alone, but you may browse it: it is all plain files.
+Back your files up with any tool (`rsync`, Time Machine, ...); `odctl backup DEST` adds the index and certificates. There is no at-rest encryption inside Open Drive:
+use the host's disk encryption (FileVault, BitLocker, LUKS), which protects every file, Open Drive's or not.
 
 ### Building
 
@@ -70,7 +94,7 @@ Nim >= 2.0, OpenSSL 3, SQLite3 (FTS5), libargon2, Node >= 18 + Python 3 (UI buil
 ## Testing
 
 ```sh
-make test          # server (125) + client incl. FUSE (38) + policy (13) + zero-config setup (24)
+make test          # server (125) + client incl. FUSE (38) + policy (13) + zero-config setup (24) + plain-file storage model (65)
 node tests/ui_journey.mjs   # a browser with nothing installed: set up, upload, download, invite a phone-sized second user (9)
 node tests/ui.mjs <invite-code>      # broader browser checks against a running daemon (18)
 make bench         # prints real throughput/latency/memory numbers; asserts nothing
@@ -79,7 +103,7 @@ make bench         # prints real throughput/latency/memory numbers; asserts noth
 ## Layout
 
 ```
-src/odcore/    crypto/SQLite/argon2 FFI, FastCDC chunker, block store, PKI, TLS policy, identity, file tree, GC
+src/odcore/    crypto/SQLite/argon2 FFI, FastCDC chunker, PKI, TLS policy, identity, the file tree over real folders, host-change indexer, GC/scrub
 src/opend/     HTTP/1.1 server, WebSocket, auth+pairing, files+sync API, WebDAV, admin API, mDNS, SMTP, embedded assets
 src/odmount/   HTTPS client, pairing, mirror engine, inotify, FUSE shim (C) + Nim filesystem
 web/           Vue 3 + Vite + Pinia; Material You theming; icons bundled offline; ICU messages; PWA shell
@@ -94,4 +118,4 @@ Everything that leaves the host is inside TLS 1.3 (AES-256-GCM / ChaCha20 / AES-
 CA that is name-constrained to private network names; clients pin it. Device certificates give mutual TLS for native clients, and bearer tokens are
 bound to the device certificate, so a stolen token alone is useless and revocation is immediate. Passwords are Argon2id; optional/enforceable TOTP;
 CSRF double-submit + Origin checks; strict CSP; user content is never rendered same-origin; rate limits on every auth path; append-only audit log.
-There is no at-rest encryption (use FileVault) and TLS does not hide message sizes or timing.
+Symlinks inside a library are never followed (reads and writes cannot be redirected outside it). There is no at-rest encryption inside Open Drive (use the host's disk encryption) and TLS does not hide message sizes or timing.

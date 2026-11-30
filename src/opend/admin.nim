@@ -1,6 +1,6 @@
 ## Admin API. Only reachable through the loopback-only listener (r.admin); roles owner/admin.
 import std/[asyncdispatch, json, strutils, os, nativesockets, tables]
-import ../odcore/[sqlite, identity, util, gc, netif, tlsutil, config]
+import ../odcore/[sqlite, identity, util, gc, netif, tlsutil, config, tree]
 import http, state, auth, mail
 
 proc hostLabel*(): string =
@@ -14,7 +14,9 @@ proc inviteLink(email, code: string): string =
   "https://" & host & ":" & $app.cfg.portTls & "/invite?email=" & urlEncodePath(email) & "&code=" & urlEncodePath(code)
 
 proc userRow(u: User): JsonNode =
-  %*{"id": u.id, "email": u.email, "role": u.role, "state": u.state, "totp": u.totpEnabled}
+  %*{"id": u.id, "email": u.email, "role": u.role, "state": u.state, "totp": u.totpEnabled,
+     "folder": (try: libRoot(app.db, u.id) except CatchableError: ""), "folder_custom": app.db.scalarInt("SELECT root!='' FROM users WHERE id=?", pi u.id) == 1,
+     "folder_online": libOnline(app.db, u.id)}
 
 proc ownerCount(): int64 = app.db.scalarInt("SELECT COUNT(*) FROM users WHERE role='owner' AND state!='disabled'")
 
@@ -24,11 +26,11 @@ proc handleAdmin*(r: Request, sub: string) {.async.} =
   let ip = clientIp(r)
   case sub
   of "status":
-    let counts = app.db.one("SELECT (SELECT COUNT(*) FROM users),(SELECT COUNT(*) FROM devices WHERE revoked=0),(SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted=0),(SELECT COALESCE(SUM(size),0) FROM blocks)")
+    let counts = app.db.one("SELECT (SELECT COUNT(*) FROM users),(SELECT COUNT(*) FROM devices WHERE revoked=0),(SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted=0),(SELECT COALESCE(SUM(size),0) FROM nodes WHERE kind='file' AND deleted=0)")
     await r.respondJson(200, $(%*{"instance": app.cfg.instanceName, "version": app.version, "ca_fingerprint": app.caFp,
       "host_fingerprint": app.hostFp, "addresses": localIPv4s(), "ports": {"http": app.cfg.portHttp, "tls": app.cfg.portTls, "admin": app.cfg.portAdmin},
       "tls": {"min": "TLS1.3", "pq_hybrid": pqEnabled}, "users": parseInt(counts[0]), "devices": parseInt(counts[1]),
-      "files": parseInt(counts[2]), "stored_bytes": parseBiggestInt(counts[3]), "smtp": app.cfg.smtpHost.len > 0,
+      "files": parseInt(counts[2]), "stored_bytes": parseBiggestInt(counts[3]), "app_data": app.cfg.root, "files_dir": app.cfg.filesDir, "smtp": app.cfg.smtpHost.len > 0,
       "hostname": hostLabel() & ".local"}))
   of "users":
     case r.meth
@@ -68,6 +70,10 @@ proc handleAdmin*(r: Request, sub: string) {.async.} =
         if (role == "owner" or u.role == "owner") and me.role != "owner": raise httpErr(403, "owner role changes require an owner")
         if u.role == "owner" and role != "owner" and ownerCount() <= 1: raise httpErr(409, "cannot demote the last owner")
         app.db.exec("UPDATE users SET role=? WHERE id=?", ps role, pi u.id)
+      if b.hasKey("folder"):
+        # adopt an existing folder as this user's files, in place (no copy). Only administrators on the host's admin panel.
+        try: app.db.setLibraryRoot(u.id, b["folder"].getStr())
+        except TreeError as e: raise httpErr(e.code, e.msg)
       if b.hasKey("state"):
         let st = b["state"].getStr()
         if st notin ["active", "disabled"]: raise httpErr(400, "bad state")
@@ -119,7 +125,7 @@ proc handleAdmin*(r: Request, sub: string) {.async.} =
         try: a.add parseJson(l) except CatchableError: discard
     await r.respondJson(200, $(%*{"events": a}))
   of "gc":
-    let res = collectGarbage(app.db, app.bs, graceSec = 3600)
-    audit("admin.gc", me.email, ip, $res.blocks & " loose, " & $res.packedBlocks & " packed")
-    await r.respondJson(200, $(%*{"removed_blocks": res.blocks, "removed_packed": res.packedBlocks, "bytes": res.bytes}))
+    let res = collectGarbage(app.db)
+    audit("admin.gc", me.email, ip, $res.stagedFiles & " staged, " & $res.tmpFiles & " temp, " & $res.orphanVersions & " orphan versions")
+    await r.respondJson(200, $(%*{"removed_staged": res.stagedFiles, "removed_tmp": res.tmpFiles, "removed_versions": res.orphanVersions, "bytes": res.bytes}))
   else: raise httpErr(404, "not found")

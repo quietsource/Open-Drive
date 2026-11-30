@@ -50,6 +50,11 @@ const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t(
     <section class="card col" aria-labelledby="s-tree"><h2 id="s-tree">{{ t('settings.tree') }}</h2>
       <label class="row"><span class="switch"><input type="checkbox" :checked="auth.user.caseSensitive" @change="toggleCase" /><span /></span>{{ t('settings.caseSensitive') }}</label>
       <p v-if="auth.usage" class="muted">{{ t('settings.usage') }}: {{ t('settings.usage.v', { files: auth.usage.files, size: bytes(auth.usage.bytes) }) }}</p></section>
+    <section class="card col" aria-labelledby="s-store"><h2 id="s-store">{{ t('storage.title') }}</h2>
+      <p class="muted">{{ auth.library ? t('storage.body.admin') : t('storage.body.user') }}</p>
+      <code v-if="auth.library" class="mono pathbox">{{ auth.library.path }}</code>
+      <p v-if="auth.library && !auth.library.online" class="err-text" role="alert">{{ t('storage.offline') }}</p>
+      <p class="muted">{{ t('storage.hidden') }}</p></section>
     <section class="card col" aria-labelledby="s-cert"><h2 id="s-cert">{{ t('cert.title') }}</h2><p class="muted">{{ t('cert.body') }}</p>
       <div><a class="btn tonal" :href="`http://${location.hostname}:7777/pair`">{{ t('cert.link') }}</a></div></section>
     <section class="card col" aria-labelledby="s-dev"><h2 id="s-dev">{{ t('settings.devices') }}</h2><p class="muted">{{ t('settings.devices.hint') }}</p>
@@ -75,5 +80,6 @@ const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t(
 <style scoped>
 .page { padding: 24px 32px 64px; height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 20px; max-width: 920px; } .wrap { flex-wrap: wrap; }
 .code { font: 600 22px/32px ui-monospace, Menlo, monospace; letter-spacing: .08em; background: var(--md-surface-container-highest); padding: 8px 16px; border-radius: var(--r-md); word-break: break-all; }
+.pathbox { background: var(--md-surface-container-highest); padding: 10px 14px; border-radius: var(--r-md); display: block; }
 .plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; } .chip input { position: absolute; }
 </style>

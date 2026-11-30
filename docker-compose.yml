@@ -4,7 +4,9 @@ services:
     build: .
     restart: unless-stopped
     volumes:
-      - opendrive-data:/data
+      - opendrive-data:/data            # Open Drive's own data: index + certificates
+      - ./files:/data/files             # YOUR files, as ordinary folders on this computer. Point this at an existing folder / external drive
+      # e.g. - /Volumes/MyHD/OpenDrive:/data/files   (the folder must exist before you start)
     ports:
       - "7778:7778"             # the drive, for every device on your network
       - "7777:7777"             # redirect + certificate help page

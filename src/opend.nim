@@ -1,12 +1,12 @@
 ## opend — Open Drive core daemon.
 import std/[asyncdispatch, asyncnet, os, strutils, tables, json, parseopt, osproc, times, nativesockets]
-import odcore/[setup, cli, tree, config, sqlite, schema, blockstore, chunker, pki, tlsutil, util, identity, netif, gc, ffi]
-import opend/[http, ws, state, auth, files, dav, admin, assets, mdns]
+import odcore/[setup, cli, tree, config, sqlite, schema, chunker, pki, tlsutil, util, identity, netif, gc, ffi]
+import opend/[http, ws, state, auth, files, dav, admin, assets, mdns, watcher]
 
 const Version = "1.0.0"
 
 proc usage() =
-  echo "opend " & Version & " — Open Drive daemon\n\nUsage: opend [--config /etc/opendrive/opend.toml] [--root DIR]\n\nFirst-time setup: odctl init --admin-email you@example.com"
+  echo "opend " & Version & " — Open Drive daemon\n\nUsage: opend [--config FILE] [--root DIR] [--files DIR]\n\n  --root   Open Drive's own data (index, certificates)\n  --files  where people's files live, as ordinary folders (e.g. an external drive; must exist)\n\nNo setup step: run it and open the address it prints."
 
 var spa: Table[string, Asset]
 
@@ -133,27 +133,26 @@ proc housekeeping() {.async.} =
         if floor > 0:
           app.db.exec("DELETE FROM changes WHERE seq<=?", pi floor)
           app.db.exec("INSERT OR REPLACE INTO meta(k,v) VALUES('journal_floor',?)", ps $floor)
-      if ticks mod 360 == 0: discard collectGarbage(app.db, app.bs)
+      if ticks mod 360 == 0: discard collectGarbage(app.db)
     except CatchableError as e: stderr.writeLine "housekeeping: " & e.msg
 
 proc main() {.async.} =
   var cfgPath = defaultConfigPath()
   var rootOverride = ""
-  let (_, fl) = parseCli(["config", "root"])
+  let (_, fl) = parseCli(["config", "root", "files"])
   let dumpMdns = "mdns-dump" in fl
   if "config" in fl: cfgPath = fl["config"]
   if "root" in fl: rootOverride = fl["root"]
   if "help" in fl: usage(); quit 0
   if "version" in fl: echo Version; quit 0
-  let cfg = loadConfig(cfgPath, rootOverride)
+  var cfg = loadConfig(cfgPath, rootOverride)
+  if "files" in fl and fl["files"].len > 0: cfg.filesDir = fl["files"]; cfg.filesExplicit = true
   createDir(cfg.root)
   let db = openDb(cfg.dbPath)
   let fts = migrate(db)
-  var params = ChunkParams(minSize: cfg.chunkMinKiB * KiB, avgSize: cfg.chunkAvgMiB * MiB, maxSize: cfg.chunkMaxMiB * MiB)
-  if cfg.chunkAvgKiBOverride > 0:
-    params = ChunkParams(minSize: cfg.chunkAvgKiBOverride * KiB div 8, avgSize: cfg.chunkAvgKiBOverride * KiB, maxSize: cfg.chunkAvgKiBOverride * KiB * 2)
-  app = App(cfg: cfg, db: db, bs: openBlockStore(cfg.root, db, if cfg.packSmall: 128 * 1024 else: 0),
-            pp: pkiPaths(cfg.certDir), hasFts: fts, params: params, version: Version)
+  let initErr = initStorage(cfg, fts)
+  if initErr.len > 0: quit initErr, 2
+  app = App(cfg: cfg, db: db, pp: pkiPaths(cfg.certDir), hasFts: fts, params: chunkParamsOf(cfg), version: Version)
   ensureCerts()
   if dumpMdns:    # CI gate: print the exact mDNS announcement bytes so a test can assert nothing but {name,port,fp} is published
     let md = Mdns(instance: cfg.instanceName, host: hostLabel(), fp: app.caFp, port: cfg.portTls)
@@ -171,6 +170,7 @@ proc main() {.async.} =
   asyncCheck adm.serve(handler, noop)
   asyncCheck plain.serve(handler, noop)
   asyncCheck housekeeping()
+  asyncCheck startWatching()
   if getEnv("OD_DEBUG_MEM").len > 0: asyncCheck memDebug()
 
   let md = Mdns(instance: cfg.instanceName, host: hostLabel(), fp: app.caFp, port: cfg.portTls)
@@ -184,7 +184,9 @@ proc main() {.async.} =
 
   let ips = localIPv4s()
   let hostName = hostLabel() & ".local"
-  stderr.writeLine "opend " & Version & " | TLS1.3 only" & (if pqEnabled: " + PQ hybrid" else: "") & " | data: " & cfg.root
+  stderr.writeLine "opend " & Version & " | TLS1.3 only" & (if pqEnabled: " + PQ hybrid" else: "")
+  stderr.writeLine "  app data : " & cfg.root & "   (index, certificates)"
+  stderr.writeLine "  your files: " & cfg.filesDir & "/<email>/   (ordinary files and folders; trash and old versions are in each folder's hidden .opendrive/)"
   stderr.writeLine ""
   stderr.writeLine "  Open Drive is running."
   stderr.writeLine "  On this computer : https://localhost:" & $cfg.portAdmin & "/   (admin panel, this computer only)"

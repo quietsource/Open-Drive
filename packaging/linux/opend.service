@@ -12,6 +12,7 @@ LimitNOFILE=8192
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/opendrive /etc/opendrive/certs
+# also list the folder(s) that hold your files, e.g.  ReadWritePaths=/mnt/external/OpenDrive
 PrivateTmp=true
 
 [Install]

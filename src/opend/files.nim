@@ -1,6 +1,11 @@
 ## File API, chunked sync endpoints (ODS/1), sharing, trash, versions, search.
 import std/[asyncdispatch, asyncnet, json, strutils, tables, os, sets]
-import ../odcore/[sqlite, identity, util, ffi, tree, chunker, blockstore, gc]
+
+template guardTree(body: untyped) =
+  try: body
+  except TreeError as e: raise httpErr(e.code, e.msg)
+
+import ../odcore/[sqlite, identity, util, ffi, tree, chunker, gc, localfs, staging, chunkfile]
 import http, state, auth
 
 type Access* = tuple[owner: int64, path: string]
@@ -15,10 +20,13 @@ proc nodeJson*(n: Node, chunks = false): JsonNode =
   if n.link.len > 0: result["link"] = %n.link
   if n.xattrs.len > 2: result["xattrs"] = (try: parseJson(n.xattrs) except CatchableError: newJObject())
   if n.conflictOf != 0: result["conflict"] = %true
-  if n.deleted: result["deleted_at"] = %n.deletedAt
+  if n.deleted: result["deleted_at"] = %(n.deletedAt div 1_000_000_000)
   if chunks:
     var a = newJArray()
-    for c in parseManifest(n.manifest): a.add %*{"h": c.hash, "s": c.size}
+    if n.kind == "file":
+      try:
+        for c in manifestOf(app.db, n.owner, n): a.add %*{"h": c.hash, "s": c.size}
+      except CatchableError: discard
     result["chunks"] = a
 
 proc writable(u: User): bool = u.role != "guest"
@@ -60,15 +68,6 @@ proc reportCommit(r: Request, cr: CommitResult, code = 200) {.async.} =
   if cr.conflictPath.len > 0: j["conflict_path"] = %cr.conflictPath
   await r.respondJson(if cr.outcome == "created": 201 else: code, $j)
 
-proc indexText(owner: int64, n: Node) =
-  if not app.hasFts or n.kind != "file" or n.size > 1_048_576 or not isTextMime(n.mime): return
-  var body = ""
-  try:
-    for c in parseManifest(n.manifest): body.add app.bs.getBlock(c.hash)
-  except CatchableError: return
-  if body.len > 262144: body.setLen 262144
-  app.db.ftsIndex(n.id, body)
-
 # ---- download -------------------------------------------------------------------------------
 proc parseRange(h: string, size: int64): (bool, int64, int64) =
   ## (ok, start, endInclusive); single range only
@@ -97,8 +96,12 @@ proc safeMime(m: string): string =
     "text/plain; charset=utf-8"
   else: m
 
-proc serveContent*(r: Request, n: Node, manifest: seq[Chunk], size: int64, attach = false) {.async.} =
-  let etag = "\"" & sha256Hex(n.manifest & ":" & $n.mtime)[0 ..< 24] & "\""
+proc serveDisk*(r: Request, n: Node, disk: string, attach = false) {.async.} =
+  ## streams a real file from the library; Range, ETag and 304 are answered from the file's own stat
+  let fi = statInfo(disk)
+  if not fi.exists or fi.kind != "file": raise httpErr(404, "not found")
+  let size = fi.size
+  let etag = "\"" & sha256Hex($fi.size & ":" & $fi.mtimeNs & ":" & $fi.ino)[0 ..< 24] & "\""
   var hs = @[("ETag", etag), ("Accept-Ranges", "bytes"), ("Content-Type", (if attach: "application/octet-stream" else: safeMime(n.mime))),
              ("Content-Disposition", contentDisposition(n.name, attach)),
              ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'"),
@@ -117,29 +120,37 @@ proc serveContent*(r: Request, n: Node, manifest: seq[Chunk], size: int64, attac
   let length = if size == 0: 0'i64 else: stop - start + 1
   await r.sendHead(code, hs, length)
   if r.meth == "HEAD" or length == 0: return
-  var off = 0'i64
-  for c in manifest:
-    if off + c.size <= start: off += c.size; continue
-    if off > stop: break
-    let data = app.bs.getBlock(c.hash)
-    let a = int(max(0'i64, start - off)); let b = int(min(int64(c.size - 1), stop - off))
-    await r.conn.sock.send(if a == 0 and b == data.len - 1: data else: data[a .. b])
-    noteStreamed(data.len)
-    off += c.size
+  var f = open(disk, fmRead)
+  try:
+    f.setFilePos(start)
+    var left = length
+    var buf = newString(1 shl 20)
+    while left > 0:
+      let want = int(min(left, int64(buf.len)))
+      let got = f.readBuffer(addr buf[0], want)
+      if got <= 0: break
+      await r.conn.sock.send(if got == buf.len: buf else: buf[0 ..< got])
+      left -= got
+      noteStreamed(got)
+  finally: close(f)
 
 proc handleGet*(r: Request, acc: Access) {.async.} =
-  let (ok, n) = app.db.getNode(acc.owner, acc.path)
-  if not ok: raise httpErr(404, "not found")
+  var n: Node
+  var root: string
+  guardTree:
+    root = liveRoot(app.db, acc.owner)
+    let (ok, nn) = app.db.ensureFresh(acc.owner, acc.path)     # picks up a host-side edit/delete first
+    if not ok: raise httpErr(404, "not found")
+    n = nn
   if n.kind == "dir": raise httpErr(400, "is a directory")
   let attach = r.query.getOrDefault("download", "") == "1"
   if r.query.hasKey("version"):
     for v in app.db.versionsOf(acc.owner, acc.path):
       if $v.id == r.query["version"]:
-        var n2 = n; n2.manifest = v.manifest; n2.mtime = v.mtime; n2.size = v.size
-        await serveContent(r, n2, parseManifest(v.manifest), v.size, attach); return
+        await serveDisk(r, n, root / v.store, attach); return
     raise httpErr(404, "no such version")
   if n.kind == "symlink": await r.respondJson(200, $nodeJson(n)); return
-  await serveContent(r, n, parseManifest(n.manifest), n.size, attach)
+  await serveDisk(r, n, diskPath(root, n.path), attach)
 
 # ---- upload ---------------------------------------------------------------------------------
 proc handlePut*(r: Request, acc: Access) {.async.} =
@@ -154,32 +165,45 @@ proc handlePut*(r: Request, acc: Access) {.async.} =
   if r.headers.hasKey("x-od-xattrs"):
     try: req.xattrs = $parseJson(r.header("x-od-xattrs")) except CatchableError: raise httpErr(400, "bad xattrs")
   if kind == "file":
-    var ch = newChunker(app.params)
+    # stream straight into a temp file in the library (same filesystem -> the final step is one atomic rename)
+    var root: string
+    guardTree: root = liveRoot(app.db, acc.owner)
+    let tmp = tmpFileIn(root)
+    var f = open(tmp, fmWrite)
+    var sha = initSha256()
+    var ch = newChunker(chunkParams)
     var manifest: seq[Chunk]
-    let emit = proc(c: string) =
-      let h = sha256Hex(c)
-      discard app.bs.putBlock(h, c)
-      app.db.claimBlock(acc.owner, h)
-      manifest.add (hash: h, size: c.len)
-    while true:
-      let part = await r.nextBodyPart()
-      if part.len == 0: break
-      ch.feed(part, emit)
-    ch.finish(emit)
-    app.bs.sync()
-    req.manifest = manifest
+    let emit = proc(c: string) = manifest.add (hash: sha256Hex(c), size: c.len)
+    try:
+      while true:
+        let part = await r.nextBodyPart()
+        if part.len == 0: break
+        f.write(part); sha.update(part)
+        ch.feed(part, emit)
+      ch.finish(emit)
+      flushFile(f)
+    except IOError, OSError:
+      close(f); (try: removeFile(tmp) except OSError: discard)
+      raise httpErr(507, "could not write to the library folder (disk full?)")
+    except CatchableError:
+      close(f); (try: removeFile(tmp) except OSError: discard)
+      raise
+    close(f)
+    req.tmpFile = tmp; req.chash = toHex(sha.final()); req.manifest = manifest
   else:
     discard await r.readBody(64 * 1024)
   var cr: CommitResult
   try: cr = app.db.commit(acc.owner, req, caseSens(acc.owner))
   except TreeError as e: raise httpErr(e.code, e.msg)
-  if cr.outcome in ["created", "updated", "conflict-won"] and kind == "file": indexText(acc.owner, cr.node)
   audit("file.put", r.session.user.email, clientIp(r), acc.path & " " & cr.outcome)
   await reportCommit(r, cr)
 
 # ---- directory listing, metadata, delete --------------------------------------------------
 proc handleTree(r: Request, rawPath: string) {.async.} =
   let acc = resolve(r, rawPath, false)
+  guardTree:
+    discard liveRoot(app.db, acc.owner)                                    # 503 if the library folder is offline
+    discard app.db.reindexDir(acc.owner, acc.path, false)                  # always show what is really on disk
   var cur: Node
   if acc.path == "/":
     cur = Node(path: "/", kind: "dir", name: "", mode: 493, rev: 1)
@@ -197,7 +221,10 @@ proc handleTree(r: Request, rawPath: string) {.async.} =
 proc handleMeta(r: Request, rawPath: string) {.async.} =
   let writing = r.meth == "PATCH"
   let acc = resolve(r, rawPath, writing)
-  let (ok, n) = app.db.getNode(acc.owner, acc.path)
+  var ok = false
+  var n: Node
+  guardTree:
+    (ok, n) = app.db.ensureFresh(acc.owner, acc.path)
   if not ok: raise httpErr(404, "not found")
   if not writing:
     var j = nodeJson(n, true)
@@ -206,16 +233,16 @@ proc handleMeta(r: Request, rawPath: string) {.async.} =
     j["versions"] = vs
     await r.respondJson(200, $j); return
   let b = await parseJsonBody(r)
-  var sets: seq[string]; var args: seq[P]
-  if b.hasKey("mtime_ns"): sets.add "mtime=?"; args.add pi parseBiggestInt(b["mtime_ns"].getStr("0"))
-  elif b.hasKey("mtime"): sets.add "mtime=?"; args.add pi nsFromMs(b["mtime"].getBiggestInt())
-  if b.hasKey("mode"): sets.add "mode=?"; args.add pi b["mode"].getInt()
-  if b.hasKey("xattrs"): sets.add "xattrs=?"; args.add ps $b["xattrs"]
   var j = nodeJson(n)
-  if sets.len > 0:
-    app.db.transaction:
-      app.db.exec("UPDATE nodes SET " & sets.join(",") & ",rev=rev+1 WHERE id=?", args & @[pi n.id])
-      discard app.db.journal(acc.owner, acc.path, "put", n.rev + 1, r.deviceId)
+  guardTree:
+    # mtime/mode are real file attributes: apply them to the file, then let the index pick the change up
+    let root = liveRoot(app.db, acc.owner)
+    let disk = diskPath(root, acc.path)
+    if b.hasKey("mtime_ns"): setMtimeNs(disk, parseBiggestInt(b["mtime_ns"].getStr("0")))
+    elif b.hasKey("mtime"): setMtimeNs(disk, nsFromMs(b["mtime"].getBiggestInt()))
+    if b.hasKey("mode"): setMode(disk, (int64(b["mode"].getInt()) and 0o7777) or 0o600)
+    if b.hasKey("xattrs"): app.db.exec("UPDATE nodes SET xattrs=? WHERE id=?", ps $b["xattrs"], pi n.id)
+    discard refreshPath(app.db, acc.owner, root, acc.path)
     j = nodeJson(app.db.getNode(acc.owner, acc.path)[1])
   if b.hasKey("name") and b["name"].kind == JString:
     let nn = b["name"].getStr()
@@ -258,10 +285,10 @@ proc handleTrash(r: Request) {.async.} =
   let action = b.getOrDefault("action").getStr()
   try:
     case action
-    of "restore": app.db.restore(me.id, cleanPath(b["path"].getStr()), r.deviceId, me.caseSensitive)
-    of "purge": app.db.purge(me.id, cleanPath(b["path"].getStr()))
+    of "restore": app.db.restore(me.id, (if b.hasKey("path"): cleanPath(b["path"].getStr()) else: ""), r.deviceId, me.caseSensitive, b.getOrDefault("id").getBiggestInt(0))
+    of "purge": app.db.purge(me.id, (if b.hasKey("path"): cleanPath(b["path"].getStr()) else: ""), b.getOrDefault("id").getBiggestInt(0))
     of "empty":
-      for n in app.db.trashList(me.id): app.db.purge(me.id, n.path)
+      for n in app.db.trashList(me.id): app.db.purge(me.id, n.path, n.id)
     else: raise httpErr(400, "unknown action")
   except TreeError as e: raise httpErr(e.code, e.msg)
   except ValueError: raise httpErr(400, "invalid path")
@@ -279,8 +306,11 @@ proc handleVersions(r: Request) {.async.} =
   for v in app.db.versionsOf(acc.owner, acc.path):
     if $v.id == vid:
       let (_, cur) = app.db.getNode(acc.owner, acc.path, true)
-      let req = CommitReq(path: acc.path, kind: "file", manifest: parseManifest(v.manifest), mtime: nowNs(), mode: cur.mode, baseRev: -1, deviceId: r.deviceId)
       try:
+        let root = liveRoot(app.db, acc.owner)
+        let tmp = tmpFileIn(root)
+        copyFile(root / v.store, tmp)                      # restoring keeps the old version; the current one becomes a version too
+        let req = CommitReq(path: acc.path, kind: "file", tmpFile: tmp, chash: fileSha256(tmp), mtime: nowNs(), mode: (if cur.mode != 0: cur.mode else: 420), baseRev: -1, deviceId: r.deviceId)
         let cr = app.db.commit(acc.owner, req, caseSens(acc.owner))
         await reportCommit(r, cr)
       except TreeError as e: raise httpErr(e.code, e.msg)
@@ -340,7 +370,10 @@ proc handleMe(r: Request) {.async.} =
       app.db.exec("UPDATE users SET case_sensitive=? WHERE id=?", pi(if b["caseSensitive"].getBool(): 1 else: 0), pi me.id)
   let u = app.db.userById(me.id)[1]
   let usage = app.db.one("SELECT COUNT(*), COALESCE(SUM(size),0) FROM nodes WHERE owner=? AND kind='file' AND deleted=0", pi me.id)
-  await r.respondJson(200, $(%*{"user": userJson(u), "usage": {"files": parseInt(usage[0]), "bytes": parseBiggestInt(usage[1])}}))
+  var j = %*{"user": userJson(u), "usage": {"files": parseInt(usage[0]), "bytes": parseBiggestInt(usage[1])}}
+  if me.role in ["owner", "admin"]:      # where the files live on the host is only shown to administrators
+    j["library"] = %*{"path": libRoot(app.db, me.id), "online": libOnline(app.db, me.id), "custom": app.db.scalarInt("SELECT root!='' FROM users WHERE id=?", pi me.id) == 1}
+  await r.respondJson(200, $j)
 
 # ---- ODS/1: chunk-level sync -----------------------------------------------------------------
 proc handleSync(r: Request, sub: string) {.async.} =
@@ -350,7 +383,7 @@ proc handleSync(r: Request, sub: string) {.async.} =
   of "handshake":
     let name = if r.deviceId != 0: deviceName(r.deviceId) else: "web"
     await r.respondJson(200, $(%*{"protocol": "ods/1", "server": app.cfg.instanceName,
-        "chunker": {"min": app.params.minSize, "avg": app.params.avgSize, "max": app.params.maxSize, "algorithm": "fastcdc-gear64-n2"},
+        "chunker": {"min": chunkParams.minSize, "avg": chunkParams.avgSize, "max": chunkParams.maxSize, "algorithm": "fastcdc-gear64-n2"},
         "cursor": app.db.latestSeq(me.id), "user": userJson(me), "device_id": r.deviceId, "device_name": name,
         "features": ["chunk-have", "chunk-put", "commit", "changes", "ws-push", "ranges"]}))
   of "changes":
@@ -383,9 +416,9 @@ proc handleSync(r: Request, sub: string) {.async.} =
       for h in b["hashes"]:
         let hs = h.getStr()
         if hs.len != 64 or not isHex(hs): raise httpErr(400, "bad hash")
-        # dedup is physical only: a block uploaded by someone else is NOT reported as present,
-        # so `have` cannot be used to probe other users' content.
-        if not (app.bs.hasBlock(hs) and app.db.ownsBlock(me.id, hs)): missing.add %hs
+        # only chunks of THIS user's own files (or their pending uploads) count: `have` can never be
+        # used to probe what other users store
+        if not app.db.hasChunk(me.id, hs): missing.add %hs
     await r.respondJson(200, $(%*{"missing": missing}))
   of "commit":
     if not me.writable: raise httpErr(403, "read-only")
@@ -406,13 +439,37 @@ proc handleSync(r: Request, sub: string) {.async.} =
       for c in b["chunks"]:
         let h = c.getOrDefault("h").getStr()
         if h.len != 64 or not isHex(h): raise httpErr(400, "bad chunk hash")
-        if not (app.bs.hasBlock(h) and app.db.ownsBlock(me.id, h)): missing.add %h
+        if not app.db.hasChunk(me.id, h): missing.add %h
         req.manifest.add (hash: h, size: c.getOrDefault("s").getInt())
     if missing.len > 0: await r.respondJson(409, $(%*{"error": "chunks missing", "missing": missing})); return
+    if req.kind == "file":
+      # assemble the file from staged uploads and byte ranges of files already in this library,
+      # verifying every chunk's hash as it is copied
+      var root: string
+      guardTree: root = liveRoot(app.db, me.id)
+      let tmp = tmpFileIn(root)
+      var f = open(tmp, fmWrite)
+      var sha = initSha256()
+      var bad = ""
+      try:
+        for c in req.manifest:
+          let (ok, data) = app.db.chunkBytes(me.id, c.hash)
+          if not ok or data.len != c.size or sha256Hex(data) != c.hash: bad = c.hash; break
+          f.write(data); sha.update(data)
+        flushFile(f)
+      except IOError, OSError:
+        close(f); (try: removeFile(tmp) except OSError: discard)
+        raise httpErr(507, "could not write to the library folder (disk full?)")
+      close(f)
+      if bad.len > 0:
+        (try: removeFile(tmp) except OSError: discard)
+        await r.respondJson(409, $(%*{"error": "chunks missing", "missing": [bad]})); return
+      req.tmpFile = tmp; req.chash = toHex(sha.final())
+    else: req.manifest = @[]
     var cr: CommitResult
     try: cr = app.db.commit(me.id, req, me.caseSensitive)
     except TreeError as e: raise httpErr(e.code, e.msg)
-    if cr.outcome in ["created", "updated", "conflict-won"] and req.kind == "file": indexText(me.id, cr.node)
+    for c in req.manifest: dropStaged(storageRoot, me.id, c.hash)
     await reportCommit(r, cr)
   else:
     if sub.startsWith("chunk/"):
@@ -427,13 +484,11 @@ proc handleSync(r: Request, sub: string) {.async.} =
           body.add p
           if body.len > 16 * 1024 * 1024: raise httpErr(413, "chunk too large")
         if sha256Hex(body) != h: raise httpErr(400, "hash mismatch")
-        let fresh = app.bs.putBlock(h, body)
-        app.bs.sync()
-        app.db.claimBlock(me.id, h)
+        let fresh = putStaged(storageRoot, me.id, h, body)
         await r.respondJson(if fresh: 201 else: 200, "{\"ok\":true}")
       elif r.meth == "GET" or r.meth == "HEAD":
-        if not (app.bs.hasBlock(h) and app.db.ownsBlock(me.id, h)): raise httpErr(404, "no such chunk")
-        let data = app.bs.getBlock(h)
+        let (found, data) = app.db.chunkBytes(me.id, h)
+        if not found: raise httpErr(404, "no such chunk")
         await r.respond(200, data, "application/octet-stream", [("Cache-Control", "private, immutable")])
       else: raise httpErr(405, "method not allowed")
     else: raise httpErr(404, "not found")

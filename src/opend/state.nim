@@ -1,5 +1,5 @@
 import std/[tables, json, os, strutils, times, asyncdispatch]
-import ../odcore/[config, sqlite, blockstore, pki, chunker, util, tree, identity]
+import ../odcore/[config, sqlite, pki, chunker, util, tree, identity]
 import ws
 
 type
@@ -9,7 +9,6 @@ type
   App* = ref object
     cfg*: Config
     db*: Db
-    bs*: BlockStore
     pp*: PkiPaths
     hasFts*: bool
     caFp*, hostFp*, adminFp*: string

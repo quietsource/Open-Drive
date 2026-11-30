@@ -270,7 +270,7 @@ proc handleSetup*(r: Request) {.async.} =
   ## needed; from the LAN the one-time code printed on the host's console/log is required.
   let needed = userCount(app.db) == 0
   if r.meth == "GET":
-    await r.respondJson(200, $(%*{"needed": needed, "codeRequired": not r.admin})); return
+    await r.respondJson(200, $(%*{"needed": needed, "codeRequired": not r.admin, "defaultFolder": app.cfg.filesDir & "/<your email>"})); return
   if r.meth != "POST": raise httpErr(405, "GET or POST")
   if not needed: raise httpErr(409, "already set up")
   let ip = clientIp(r)
@@ -280,8 +280,13 @@ proc handleSetup*(r: Request) {.async.} =
     audit("setup.fail", jstr(b, "email"), ip)
     raise httpErr(403, "setup code not accepted — it is printed in the host's console / log")
   var u: User
+  let folder = jstr(b, "folder").strip()
+  if folder.len > 0:
+    let err = validateLibraryRoot(app.db, 0, folder)
+    if err.len > 0: raise httpErr(400, err)
   try: u = createOwner(app.db, jstr(b, "email"), jstr(b, "password"))
   except AuthError as e: raise httpErr(if e.msg == "already set up": 409 else: 400, e.msg)
+  if folder.len > 0: (try: app.db.setLibraryRoot(u.id, folder) except TreeError as e: raise httpErr(e.code, e.msg))
   audit("setup.owner", u.email, ip)
   setWebSession(r, u.id)
   await r.respondJson(200, $(%*{"user": userJson(u)}))

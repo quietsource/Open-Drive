@@ -11,14 +11,15 @@ type Config* = object
   extraIps*: seq[string]       # addresses clients use that the host cannot see itself (NAT'd VM, container)
   instanceName*: string
   publicHost*: string
-  root*: string
-  maxCacheGb*: int
+  root*: string                # Open Drive's own data: index, certificates, upload staging
+  filesDir*: string            # parent of the per-user library folders (default <root>/files)
+  filesExplicit*: bool
+  rescanSec*: int              # safety re-scan interval for host-side changes
   smtpHost*, smtpUser*, smtpPass*, smtpFrom*: string
   smtpPort*: int
   inviteTtlMin*: int
   chunkMinKiB*, chunkAvgMiB*, chunkMaxMiB*: int
   chunkAvgKiBOverride*: int       # test hook only (not in the public config reference)
-  packSmall*: bool
   conflictPolicy*: string
   requireTotp*: bool
 
@@ -54,7 +55,8 @@ proc loadConfig*(path: string, rootOverride = ""): Config =
     publicHost: getEnv("OPENDRIVE_PUBLIC_HOST", t.getStr("server.public_host", "")),
     extraIps: (let raw = getEnv("OPENDRIVE_EXTRA_IPS", t.getStr("server.extra_ips", "")); var l: seq[string]; (for x in raw.split({',', ' '}): (if x.len > 0: l.add x)); l),
     root: getEnv("OPENDRIVE_ROOT", t.getStr("storage.root", defaultRoot())),
-    maxCacheGb: t.getInt("storage.max_cache_gb", 0),
+    filesDir: getEnv("OPENDRIVE_FILES", t.getStr("storage.files", "")),
+    rescanSec: t.getInt("storage.rescan_seconds", 60),
     smtpHost: t.getStr("identity.smtp_host", ""), smtpUser: t.getStr("identity.smtp_user", ""),
     smtpPass: t.getStr("identity.smtp_pass", ""), smtpFrom: t.getStr("identity.smtp_from", ""),
     smtpPort: t.getInt("identity.smtp_port", 465),
@@ -63,10 +65,11 @@ proc loadConfig*(path: string, rootOverride = ""): Config =
     chunkAvgMiB: t.getInt("sync.chunk_avg_mib", 4),
     chunkMaxMiB: t.getInt("sync.chunk_max_mib", 8),
     chunkAvgKiBOverride: t.getInt("sync.chunk_avg_kib_dev", 0),
-    packSmall: t.getBool("sync.pack_small_files", true),
     conflictPolicy: t.getStr("sync.conflict_policy", "lww-keep-both"),
     requireTotp: t.getBool("security.require_totp", false))
   if rootOverride.len > 0: result.root = rootOverride
+  result.filesExplicit = result.filesDir.len > 0
+  if result.filesDir.len == 0: result.filesDir = result.root / "files"
 
 proc certDir*(c: Config): string = c.root / "certs"
 proc dbPath*(c: Config): string = c.root / "index.sqlite"

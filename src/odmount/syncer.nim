@@ -2,7 +2,8 @@
 ##   pull: server change journal (long-poll)      push: inotify events (Linux) / dir-mtime poll fallback
 ## Only changed chunks move in either direction; local chunks of the previous version are reused.
 import std/[os, strutils, tables, sets, json, times, posix, algorithm, monotimes, base64]
-import httpc, store, localfs, transfer
+import httpc, store, transfer
+import ../odcore/localfs
 import ../odcore/[sqlite, chunker, ffi, util]
 
 type

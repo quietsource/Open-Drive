@@ -2,7 +2,7 @@
 ## works while opend is stopped. Changes such as device revocation take effect immediately because
 ## opend consults the index on every request.
 import std/[os, strutils, parseopt, times, tables, nativesockets, json]
-import odcore/[cli, config, sqlite, schema, identity, pki, util, gc, blockstore, netif, tree, ffi]
+import odcore/[cli, config, sqlite, schema, identity, pki, util, gc, netif, tree, ffi, setup]
 
 const Version = "1.0.0"
 const DefaultConfig = """# Open Drive daemon configuration. There is intentionally no TLS section:
@@ -47,9 +47,11 @@ proc usage() =
             | role EMAIL ROLE | disable EMAIL | enable EMAIL
   odctl device list | revoke ID
   odctl pair EMAIL                  print a 10-minute pairing code / URI for a new device
-  odctl gc [--dry-run]              reclaim unreferenced chunks
-  odctl scrub                       re-hash every stored chunk
-  odctl backup DEST                 consistent copy of index + chunks + certificates
+  odctl user folder EMAIL PATH      use an EXISTING folder (e.g. on an external drive) as that user's files, in place
+  odctl reindex                     re-read every library folder from disk (the daemon also does this continuously)
+  odctl gc [--dry-run]              remove abandoned upload staging, stale temp files, orphaned old versions
+  odctl scrub                       detect silent disk corruption (re-hash files whose size/mtime are unchanged)
+  odctl backup DEST                 copy the index + certificates (your files are plain folders: back them up with any tool)
   odctl audit [N]                   last N audit events
 
 Global options: --config FILE (default /etc/opendrive/opend.toml)  --root DIR (storage root)"""
@@ -65,7 +67,9 @@ proc openAll(): (Config, Db) =
   let cfg = loadConfig(cfgPath, rootOverride)
   if not fileExists(cfg.dbPath): die "no Open Drive instance at " & cfg.root & " (run `odctl init` first)"
   let db = openDb(cfg.dbPath)
-  discard migrate(db)
+  let fts = migrate(db)
+  let err = initStorage(cfg, fts)
+  if err.len > 0: die err
   (cfg, db)
 
 proc hostLabel(): string =
@@ -90,6 +94,8 @@ proc cmdInit() =
   let db = openDb(cfg.dbPath)
   discard migrate(db)
   db.exec("INSERT OR IGNORE INTO meta(k,v) VALUES('instance_id', ?)", ps randomHex(4))
+  let initErr = initStorage(cfg, false)
+  if initErr.len > 0: die initErr
   let pp = pkiPaths(cfg.certDir)
   if not fileExists(pp.caPem):
     createCA(pp)
@@ -124,8 +130,10 @@ proc cmdStatus() =
   echo "ports         : https ", cfg.portTls, "  admin(loopback) ", cfg.portAdmin, "  redirect ", cfg.portHttp
   echo "users         : ", db.scalarInt("SELECT COUNT(*) FROM users"), "   devices: ", db.scalarInt("SELECT COUNT(*) FROM devices WHERE revoked=0"),
        "   files: ", db.scalarInt("SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted=0"),
-       "   stored: ", db.scalarInt("SELECT COALESCE(SUM(size),0) FROM blocks") div 1024 div 1024, " MiB"
+       "   stored: ", db.scalarInt("SELECT COALESCE(SUM(size),0) FROM nodes WHERE kind='file' AND deleted=0") div 1024 div 1024, " MiB"
   echo "addresses     : ", localIPv4s().join(", ")
+  echo "app data      : ", cfg.root
+  for u in db.listUsers(): echo "  files of ", alignLeft(u.email, 30), libRoot(db, u.id), (if libOnline(db, u.id): "" else: "   [OFFLINE]")
 
 proc cmdUser() =
   let (cfg, db) = openAll()
@@ -159,6 +167,13 @@ proc cmdUser() =
     if u.role == "owner" and args[3] != "owner" and db.scalarInt("SELECT COUNT(*) FROM users WHERE role='owner'") <= 1: die "cannot demote the last owner"
     db.exec("UPDATE users SET role=? WHERE id=?", ps args[3], pi u.id)
     echo "ok"
+  of "folder":
+    if args.len < 4: die "usage: odctl user folder EMAIL /absolute/path/to/existing/folder"
+    let (ok, u) = db.userByEmail(args[2])
+    if not ok: die "no such user"
+    try: db.setLibraryRoot(u.id, args[3])
+    except TreeError as e: die e.msg
+    echo "ok: ", u.email, "'s files are now the folder ", args[3], " (used in place; nothing was copied or moved)\nrun `odctl reindex` (or just start opend) to index it"
   of "disable", "enable":
     let (ok, u) = db.userByEmail(args[2])
     if not ok: die "no such user"
@@ -195,37 +210,45 @@ proc cmdPair() =
   echo "URI (for the QR code): opendrive://pair?host=", (if ips.len > 0: ips[0] else: hostLabel() & ".local"), "&port=", cfg.portTls, "&fp=", certFingerprint(pp.caPem), "&tok=", t
 
 proc cmdGc() =
-  let (cfg, db) = openAll()
-  let bs = openBlockStore(cfg.root, db)
-  let r = collectGarbage(db, bs, graceSec = 3600, dryRun = "dry-run" in flags)
-  echo (if "dry-run" in flags: "would remove " else: "removed "), r.blocks, " loose + ", r.packedBlocks, " packed chunks (", r.bytes div 1024, " KiB)"
+  let (_, db) = openAll()
+  let r = collectGarbage(db, dryRun = "dry-run" in flags)
+  echo (if "dry-run" in flags: "would remove " else: "removed "), r.stagedFiles, " staged upload chunks, ", r.tmpFiles, " stale temp files, ", r.orphanVersions, " orphaned version files (", r.bytes div 1024, " KiB)"
 
 proc cmdScrub() =
-  let (cfg, db) = openAll()
-  let bs = openBlockStore(cfg.root, db)
-  var bad = 0
-  let n = verifyAll(db, bs, proc(h: string) = inc bad; echo "CORRUPT ", h)
-  echo n, " chunks checked, ", bad, " corrupt"
-  if bad > 0: quit 1
+  let (_, db) = openAll()
+  let r = scrub(db, proc(m: string) = echo m)
+  echo r.checked, " files verified (", r.baselined, " newly fingerprinted for next time), ", r.corrupt, " corrupt, ", r.missing, " missing, ", r.offline, " offline library(ies)"
+  if r.corrupt > 0 or r.missing > 0 or r.offline > 0: quit 1
+
+proc cmdReindex() =
+  let (_, db) = openAll()
+  var changed = 0
+  for u in db.listUsers():
+    if not libOnline(db, u.id): echo "skipping ", u.email, " (library offline)"; continue
+    let r = reindexDir(db, u.id, "/", true, 0)
+    changed += r.changed
+    echo u.email, ": ", r.changed, " change(s)"
+  echo changed, " change(s) total"
 
 proc copyTree(src, dst: string) =
   createDir(dst)
   for kind, p in walkDir(src):
     let target = dst / extractFilename(p)
     if kind == pcDir: copyTree(p, target)
-    elif not fileExists(target): copyFile(p, target)    # chunks are immutable: skip what is already there
+    elif not fileExists(target): copyFile(p, target)
 
 proc cmdBackup() =
   let (cfg, db) = openAll()
   if args.len < 2: die "usage: odctl backup DEST"
   let dest = args[1]
   createDir(dest)
-  # blocks first, then a consistent index snapshot: every chunk the snapshot references is already copied
-  copyTree(cfg.root / "blocks", dest / "blocks"); copyTree(cfg.root / "packs", dest / "packs"); copyTree(cfg.root / "certs", dest / "certs")
   let snap = dest / "index.sqlite"
   if fileExists(snap): removeFile(snap)
-  db.exec("VACUUM INTO ?", ps snap)
-  echo "backup written to ", dest
+  db.exec("VACUUM INTO ?", ps snap)                       # consistent snapshot of the index
+  copyTree(cfg.root / "certs", dest / "certs")
+  echo "index + certificates written to ", dest
+  echo "your FILES are ordinary folders; back them up with any tool (rsync, Time Machine, ...):"
+  for u in db.listUsers(): echo "  ", libRoot(db, u.id)
 
 proc cmdAudit() =
   let (cfg, _) = openAll()
@@ -236,10 +259,11 @@ proc cmdAudit() =
     if l.len > 0: echo l
 
 block parse:
-  let (pos, fl) = parseCli(["config", "root", "admin-email", "role"])
+  let (pos, fl) = parseCli(["config", "root", "admin-email", "role", "files"])
   args = pos; flags = fl
   if "config" in fl: cfgPath = fl["config"]
   if "root" in fl: rootOverride = fl["root"]
+  if "files" in fl and fl["files"].len > 0: putEnv("OPENDRIVE_FILES", fl["files"])
   if "help" in fl or "h" in fl: usage(); quit 0
   if "version" in fl: echo Version; quit 0
 
@@ -252,6 +276,7 @@ try:
   of "device": cmdDevice()
   of "pair": cmdPair()
   of "gc": cmdGc()
+  of "reindex": cmdReindex()
   of "scrub": cmdScrub()
   of "backup": cmdBackup()
   of "audit": cmdAudit()

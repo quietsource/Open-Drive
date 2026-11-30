@@ -9,14 +9,14 @@ import { bytes, when, kindIcon, parentOf } from '../lib/format'
 const ui = useUi(); const items = ref([]); const confirm = ref(null)
 const load = async () => { items.value = (await get('/api/v1/trash')).entries }
 onMounted(load)
-async function act(action, n) { try { await post('/api/v1/trash', { action, path: n?.path }); if (action === 'restore') ui.toast(t('toast.restored')); await load() } catch (e) { ui.toast(e.message, 'error') } finally { confirm.value = null } }
+async function act(action, n) { try { await post('/api/v1/trash', { action, path: n?.path, id: n?.id }); if (action === 'restore') ui.toast(t('toast.restored')); await load() } catch (e) { ui.toast(e.message, 'error') } finally { confirm.value = null } }
 </script>
 <template>
   <div class="page">
     <header class="row"><h2 class="grow">{{ t('trash.title') }}</h2><button v-if="items.length" class="btn outlined danger" @click="confirm = { action: 'empty' }">{{ t('trash.emptyAction') }}</button></header>
     <div v-if="!items.length" class="empty muted"><Icon name="material-symbols:delete-outline" :size="72" /><h3>{{ t('trash.empty') }}</h3></div>
     <ul v-else class="list" role="list">
-      <li v-for="n in items" :key="n.path" class="row it"><Icon :name="kindIcon(n)" />
+      <li v-for="n in items" :key="n.id" class="row it"><Icon :name="kindIcon(n)" />
         <div class="grow"><b>{{ n.name }}</b><div class="muted mono">{{ parentOf(n.path) }}</div></div>
         <span class="muted">{{ n.kind === 'dir' ? '' : bytes(n.size) }}</span><span class="muted">{{ t('trash.deleted', { when: when(n.deleted_at * 1000) }) }}</span>
         <button class="btn sm" @click="act('restore', n)">{{ t('action.restore') }}</button>

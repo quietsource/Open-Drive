@@ -3,7 +3,8 @@
 ## (chunk-level delta) on flush/close. Linux/libfuse3 only for now.
 when not defined(linux): {.error: "FUSE mount is implemented for Linux/libfuse3 only".}
 import std/[os, strutils, tables, json, posix, algorithm, times, monotimes, sets]
-import httpc, store, localfs, transfer
+import httpc, store, transfer
+import ../odcore/localfs
 import ../odcore/[chunker, ffi, util]
 
 {.passC: gorge("pkg-config --cflags fuse3").}
