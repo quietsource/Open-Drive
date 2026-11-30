@@ -1,0 +1,27 @@
+{
+  "name": "opendrive-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "icons": "node scripts/build-icons.mjs",
+    "dev": "vite",
+    "build": "node scripts/build-icons.mjs && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/roboto-flex": "^5.1.0",
+    "@iconify/vue": "^4.1.2",
+    "@material/material-color-utilities": "^0.3.0",
+    "intl-messageformat": "^10.7.0",
+    "pinia": "^2.2.6",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@iconify-json/material-symbols": "^1.2.10",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.3"
+  }
+}

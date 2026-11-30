@@ -1,7 +1,7 @@
 ## odctl — Open Drive admin CLI. Talks to the same SQLite index the daemon uses (WAL), so it also
 ## works while opend is stopped. Changes such as device revocation take effect immediately because
 ## opend consults the index on every request.
-import std/[os, strutils, parseopt, times, tables, nativesockets]
+import std/[os, strutils, parseopt, times, tables, nativesockets, json]
 import odcore/[cli, config, sqlite, schema, identity, pki, util, gc, blockstore, netif, tree, ffi]
 
 const Version = "1.0.0"
@@ -108,6 +108,16 @@ proc cmdInit() =
 proc cmdStatus() =
   let (cfg, db) = openAll()
   let pp = pkiPaths(cfg.certDir)
+  if "json" in flags:
+    var devs = newJArray()
+    for d in db.query("SELECT d.id,d.name,u.email,d.revoked,d.last_seen FROM devices d JOIN users u ON u.id=d.user_id ORDER BY d.id"):
+      devs.add %*{"id": parseInt(d[0]), "name": d[1], "email": d[2], "revoked": d[3] == "1", "last_seen": parseInt(d[4])}
+    var us = newJArray()
+    for u in db.listUsers(): us.add %*{"id": u.id, "email": u.email, "role": u.role, "state": u.state}
+    echo $(%*{"instance": cfg.instanceName, "ca_fingerprint": certFingerprint(pp.caPem), "addresses": localIPv4s(),
+              "ports": {"tls": cfg.portTls, "admin": cfg.portAdmin, "http": cfg.portHttp}, "devices": devs, "users": us,
+              "files": db.scalarInt("SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted=0")})
+    return
   echo "instance      : ", cfg.instanceName
   echo "storage root  : ", cfg.root
   echo "CA fingerprint: ", certFingerprint(pp.caPem), "   (compare this when pairing a new device)"
@@ -178,6 +188,9 @@ proc cmdPair() =
   let t = db.createPairToken(u.id)
   let pp = pkiPaths(cfg.certDir)
   let ips = localIPv4s()
+  if "json" in flags:
+    echo $(%*{"code": formatCode(t), "uri": "opendrive://pair?host=" & (if ips.len > 0: ips[0] else: hostLabel() & ".local") & "&port=" & $cfg.portTls & "&fp=" & certFingerprint(pp.caPem) & "&tok=" & t, "expires_in": 600})
+    return
   echo "Pairing code (10 minutes, single use):\n\n    ", formatCode(t), "\n"
   echo "URI (for the QR code): opendrive://pair?host=", (if ips.len > 0: ips[0] else: hostLabel() & ".local"), "&port=", cfg.portTls, "&fp=", certFingerprint(pp.caPem), "&tok=", t
 

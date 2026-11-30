@@ -1,6 +1,6 @@
 ## Minimal HTTP/1.1 server over async sockets (TLS or plain). Streaming request bodies,
 ## streaming/chunked responses, keep-alive, Expect: 100-continue, hard header limits.
-import std/[asyncdispatch, asyncnet, net, strutils, tables, times, uri]
+import std/[asyncdispatch, asyncnet, net, strutils, tables, times, uri, hashes]
 import ../odcore/[util, tlsutil, identity]
 
 type
@@ -11,6 +11,8 @@ type
     peerIp*: string
     certFp*: string
     upgraded*: bool
+    lastActive*: int64       # monotonic seconds, maintained by fill()
+    idleLimit*: int64        # seconds of silence tolerated in the current phase
   BodyKind = enum bkNone, bkLength, bkChunked
   Request* = ref object
     conn*: Conn
@@ -38,6 +40,17 @@ type
 
 const MaxHeaderBytes = 64 * 1024
 const ReadChunk = 256 * 1024
+const MaxConns = 2048
+var streamedSinceGc = 0
+
+proc noteStreamed*(n: int) =
+  ## Under ORC the Future objects created per streamed slice form reference cycles that otherwise
+  ## linger (and with them every slice's bytes). Collect cycles every ~16 MiB moved.
+  streamedSinceGc += n
+  if streamedSinceGc >= 16 * 1024 * 1024:
+    streamedSinceGc = 0
+    GC_runOrc()
+var openConns = 0
 
 proc httpErr*(status: int, msg: string): ref HttpError =
   result = newException(HttpError, msg)
@@ -64,6 +77,7 @@ proc reason(code: int): string =
   of 412: "Precondition Failed"
   of 413: "Payload Too Large"
   of 416: "Range Not Satisfiable"
+  of 421: "Misdirected Request"
   of 423: "Locked"
   of 429: "Too Many Requests"
   of 431: "Request Header Fields Too Large"
@@ -72,20 +86,37 @@ proc reason(code: int): string =
   of 507: "Insufficient Storage"
   else: "Status"
 
-proc fill(c: Conn, timeoutMs: int): Future[bool] {.async.} =
-  let fut = c.sock.recv(65536)
-  let ok = await withTimeout(fut, timeoutMs)
-  if not ok: return false
+import std/[monotimes, sets]
+proc hash(c: Conn): Hash = hash(cast[pointer](c))
+var liveConns = initHashSet[Conn]()
+proc nowSecMono(): int64 = getMonoTime().ticks div 1_000_000_000
+
+proc fill(c: Conn, idleSec: int): Future[bool] {.async.} =
+  ## Plain recv, NO per-read withTimeout: withTimeout parks a timer (holding the completed read's
+  ## bytes) for its whole duration, which leaks ~every upload byte for up to 2 minutes.
+  ## Stalled peers are handled by one sweeper (see `sweep`) using Conn.lastActive/idleLimit.
+  c.idleLimit = idleSec
   var s: string
-  try: s = fut.read()
+  try: s = await c.sock.recv(65536)
   except CatchableError: return false
   if s.len == 0: return false
+  c.lastActive = nowSecMono()
   if c.pos > 0 and c.pos >= c.buf.len div 2:
     c.buf = c.buf[c.pos .. ^1]; c.pos = 0
   c.buf.add s
   true
 
-proc readHeaderBlock(c: Conn, idleMs: int): Future[string] {.async.} =
+proc sweep() {.async.} =
+  while true:
+    await sleepAsync(5000)
+    let n = nowSecMono()
+    var stale: seq[Conn]
+    for c in liveConns:
+      if not c.upgraded and n - c.lastActive > c.idleLimit: stale.add c
+    for c in stale:
+      try: c.sock.close() except CatchableError: discard
+
+proc readHeaderBlock(c: Conn, idleSec: int): Future[string] {.async.} =
   while true:
     let e = c.buf.find("\r\n\r\n", c.pos)
     if e >= 0:
@@ -93,7 +124,7 @@ proc readHeaderBlock(c: Conn, idleMs: int): Future[string] {.async.} =
       c.pos = e + 4
       return
     if c.buf.len - c.pos > MaxHeaderBytes: raise httpErr(431, "headers too large")
-    if not await c.fill(idleMs): return ""
+    if not await c.fill(idleSec): return ""
 
 proc readLine(c: Conn): Future[string] {.async.} =
   while true:
@@ -101,7 +132,7 @@ proc readLine(c: Conn): Future[string] {.async.} =
     if e >= 0:
       result = c.buf[c.pos ..< e]; c.pos = e + 2; return
     if c.buf.len - c.pos > 4096: raise httpErr(400, "line too long")
-    if not await c.fill(60_000): raise httpErr(400, "connection closed mid-body")
+    if not await c.fill(60): raise httpErr(400, "connection closed mid-body")
 
 proc parseQuery(q: string): Table[string, string] =
   for part in q.split('&'):
@@ -159,11 +190,12 @@ proc nextBodyPart*(r: Request): Future[string] {.async.} =
   let c = r.conn
   if r.bkind == bkLength:
     if c.pos >= c.buf.len:
-      if not await c.fill(60_000): raise httpErr(400, "client closed during upload")
+      if not await c.fill(60): raise httpErr(400, "client closed during upload")
     let n = int(min(min(r.remaining, int64(c.buf.len - c.pos)), int64(ReadChunk)))
     result = c.buf[c.pos ..< c.pos + n]
     c.pos += n
     r.remaining -= n
+    noteStreamed(n)
     if r.remaining == 0: r.bodyDone = true
   else:
     if r.chunkLeft == 0:
@@ -177,11 +209,12 @@ proc nextBodyPart*(r: Request): Future[string] {.async.} =
         return ""
       r.chunkLeft = sz
     if c.pos >= c.buf.len:
-      if not await c.fill(60_000): raise httpErr(400, "client closed during upload")
+      if not await c.fill(60): raise httpErr(400, "client closed during upload")
     let n = int(min(min(r.chunkLeft, int64(c.buf.len - c.pos)), int64(ReadChunk)))
     result = c.buf[c.pos ..< c.pos + n]
     c.pos += n
     r.chunkLeft -= n
+    noteStreamed(n)
     if r.chunkLeft == 0:
       discard await c.readLine()   # CRLF after chunk data
 
@@ -268,12 +301,18 @@ proc serveConn(l: Listener, client: AsyncSocket, handler: Handler, onRequest: pr
   try: peer = client.getPeerAddr()[0]
   except CatchableError: discard
   let conn = Conn(sock: client, peerIp: peer)
+  if openConns >= MaxConns:
+    try: client.close() except CatchableError: discard
+    return
+  inc openConns
+  conn.lastActive = nowSecMono(); conn.idleLimit = 15
+  liveConns.incl conn
   try:
     if l.ctx != nil: l.ctx.wrapConnectedSocket(client, handshakeAsServer)
     var first = true
     while true:
       var head: string
-      try: head = await conn.readHeaderBlock(if first: 15_000 else: 120_000)
+      try: head = await conn.readHeaderBlock(if first: 15 else: 120)
       except HttpError as e:
         let r = Request(conn: conn, keepAlive: false, plain: l.ctx == nil)
         try: await r.respondError(e.status, e.msg) except CatchableError: discard
@@ -291,6 +330,14 @@ proc serveConn(l: Listener, client: AsyncSocket, handler: Handler, onRequest: pr
         break
       req.admin = l.admin
       req.plain = l.ctx == nil
+      if l.admin:
+        # DNS-rebinding defence: the loopback admin panel only answers to loopback host names
+        let h = req.header("host").toLowerAscii
+        let hn = if h.startsWith("["): h[0 .. h.find(']')] else: h.split(':')[0]
+        if hn notin ["localhost", "127.0.0.1", "[::1]"]:
+          req.keepAlive = false
+          await req.respondError(421, "admin panel is only reachable as localhost")
+          break
       if req.header("expect").toLowerAscii == "100-continue":
         await client.send("HTTP/1.1 100 Continue\r\n\r\n")
       onRequest(req)
@@ -310,10 +357,14 @@ proc serveConn(l: Listener, client: AsyncSocket, handler: Handler, onRequest: pr
     if "alert" notin e.msg and "closed" notin e.msg.toLowerAscii and "reset" notin e.msg.toLowerAscii:
       logErr(l.name & " conn: " & e.msg.splitLines()[0])
   finally:
+    dec openConns
+    liveConns.excl conn
     if not conn.upgraded:
       try: client.close() except CatchableError: discard
 
+var sweeperStarted = false
 proc serve*(l: Listener, handler: Handler, onRequest: proc(r: Request)) {.async.} =
+  if not sweeperStarted: sweeperStarted = true; asyncCheck sweep()
   let s = newAsyncSocket(buffered = false)   # unbuffered: recv returns what is available
   s.setSockOpt(OptReuseAddr, true)
   s.bindAddr(Port(l.port), l.bindAddr)

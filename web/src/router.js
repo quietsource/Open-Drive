@@ -1,0 +1,27 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuth } from './stores/auth'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: '/files' },
+    { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+    { path: '/invite', name: 'invite', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+    { path: '/files/:path(.*)*', name: 'files', component: () => import('./views/FilesView.vue') },
+    { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
+    { path: '/shared', name: 'shared', component: () => import('./views/SharedView.vue') },
+    { path: '/trash', name: 'trash', component: () => import('./views/TrashView.vue') },
+    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue'), meta: { admin: true } },
+    { path: '/:pathMatch(.*)*', redirect: '/files' },
+  ],
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuth()
+  if (!auth.ready) await auth.refresh()
+  if (!to.meta.public && !auth.authed) return { name: 'login', query: to.fullPath !== '/files' ? { next: to.fullPath } : {} }
+  if (to.meta.public && auth.authed) return { name: 'files' }
+  if (to.meta.admin && !auth.admin) return { name: 'files' }
+})
+export default router

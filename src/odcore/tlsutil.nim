@@ -68,3 +68,23 @@ proc peerCertFp*(s: AsyncSocket): string =
 proc tlsInfo*(s: AsyncSocket): string =
   let h = s.sslHandle
   if h == nil: "" else: $SSL_get_version(h) & " " & $SSL_get_cipher_name(h)
+
+proc peerCertFpSync*(s: net.Socket): string =
+  ## fingerprint (SHA-256 of DER) of the certificate the server presented on a blocking TLS socket
+  let h = s.sslHandle
+  if h == nil: return ""
+  let x = SSL_get_peer_certificate(h)
+  if x == nil: return ""
+  defer: X509_free(cast[pointer](x))
+  let n = i2d_X509(cast[pointer](x), nil)
+  if n <= 0: return ""
+  var buf = newString(n)
+  var p = cast[ptr byte](addr buf[0])
+  discard i2d_X509(cast[pointer](x), addr p)
+  sha256Hex(buf)
+
+proc unverifiedClientContext*(): SslContext =
+  ## ONLY for the pairing handshake, where trust comes from the pairing secret's HMAC proof
+  ## bound to the presented certificate, not from the TLS chain.
+  result = newContext(protSSLv23, CVerifyNone)
+  harden(result)

@@ -39,16 +39,21 @@ proc cutPoint(c: Chunker, data: string, n: int): int =
   if n <= c.p.minSize: return n
   let limit = min(n, c.p.maxSize)
   let normal = min(limit, c.p.avgSize)
+  let d = cast[ptr UncheckedArray[byte]](unsafeAddr data[0])   # hot loop: no bounds checks, indices proven < n
+  let maskS = c.maskS
+  let maskL = c.maskL
   var fp = 0'u64
   var i = c.p.minSize
+  {.push boundChecks: off, overflowChecks: off.}
   while i < normal:
-    fp = (fp shl 1) + gear[ord(data[i])]
-    if (fp and c.maskS) == 0: return i + 1
+    fp = (fp shl 1) + gear[d[i]]
+    if (fp and maskS) == 0: return i + 1
     inc i
   while i < limit:
-    fp = (fp shl 1) + gear[ord(data[i])]
-    if (fp and c.maskL) == 0: return i + 1
+    fp = (fp shl 1) + gear[d[i]]
+    if (fp and maskL) == 0: return i + 1
     inc i
+  {.pop.}
   limit
 
 proc feed*(c: var Chunker, data: string, emit: proc(chunk: string)) =

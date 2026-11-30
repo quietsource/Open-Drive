@@ -56,16 +56,21 @@ def wait_port(p, t=15):
         except OSError: time.sleep(0.1)
     return False
 
-def main():
-    keep = "--keep" in sys.argv
-    open(CFG, "w").write(f'[server]\nport_http={HPORT}\nport_tls={PORT}\nport_admin={APORT}\n[storage]\nroot="{DATA}"\n[sync]\nchunk_avg_kib_dev=64\n[identity]\ninvite_ttl_minutes=10\n')
+def boot(chunk_kib=64):
+    sync = f"[sync]\nchunk_avg_kib_dev={chunk_kib}\n" if chunk_kib else ""
+    open(CFG, "w").write(f'[server]\nport_http={HPORT}\nport_tls={PORT}\nport_admin={APORT}\n[storage]\nroot="{DATA}"\n{sync}[identity]\ninvite_ttl_minutes=10\n')
     out = odctl("init", "--admin-email", "owner@example.com")
     code = re.search(r"\n\s+([A-Z0-9]{4}(?:-[A-Z0-9]{4}){4})\n", out).group(1)
     log = open(os.path.join(TMP, "opend.log"), "w")
     srv = subprocess.Popen([os.path.join(BIN, "opend"), "--config", CFG], stderr=log, stdout=log)
+    assert wait_port(PORT), "opend did not start"
+    time.sleep(0.5)
+    return srv, code
+
+def main():
+    keep = "--keep" in sys.argv
+    srv, code = boot()
     try:
-        assert wait_port(PORT), "opend did not start"
-        time.sleep(0.5)
         run_tests(code)
     finally:
         srv.terminate(); srv.wait(5)
@@ -116,6 +121,43 @@ def run_tests(invite):
     c = http.client.HTTPConnection("127.0.0.1", HPORT); c.request("GET", "/.well-known/opendrive-ca.pem"); r = c.getresponse(); pem = r.read()
     check("public CA cert served for first-time trust", b"BEGIN CERTIFICATE" in pem and b"PRIVATE" not in pem)
     check("HSTS on TLS port", Client().req("GET", "/")[1].getheader("Strict-Transport-Security") is not None)
+
+    print("== CI gates: egress surface")
+    pid = int(subprocess.run(["pgrep", "-f", f"opend --config {CFG}"], capture_output=True, text=True).stdout.split()[0])
+    inodes = {os.readlink(f"/proc/{pid}/fd/{fd}")[8:-1] for fd in os.listdir(f"/proc/{pid}/fd") if os.readlink(f"/proc/{pid}/fd/{fd}").startswith("socket:")}
+    def socks(proto):
+        rows = []
+        for fn in (f"/proc/net/{proto}", f"/proc/net/{proto}6"):
+            try: lines = open(fn).read().splitlines()[1:]
+            except OSError: continue
+            for l in lines:
+                f = l.split()
+                if f[9] in inodes: rows.append((f[1], f[2], f[3]))
+        return rows
+    listen = {int(l.split(":")[1], 16) for l, r, st in socks("tcp") if st == "0A"}
+    check("only the three documented TCP ports listen", listen == {PORT, APORT, HPORT}, str(listen))
+    udp = {int(l.split(":")[1], 16) for l, r, st in socks("udp")}
+    check("only UDP 5353 (mDNS) is open", udp <= {5353}, str(udp))
+    ext = [r for l, r, st in socks("tcp") if st == "01" and not (r.startswith("0100007F") or r.startswith("00000000000000000000000001000000"))]
+    check("plaintext_never_leaves_host: no established connection to a non-loopback peer", not ext, str(ext))
+    adm_ctx = ssl.create_default_context(cafile=CA); adm_ctx.check_hostname = False
+    c = http.client.HTTPSConnection("127.0.0.1", APORT, context=adm_ctx); c.request("GET", "/api/v1/auth/session", headers={"Host": "evil.example"}); r = c.getresponse(); r.read()
+    check("admin listener refuses non-localhost Host (DNS-rebinding defence)", r.status == 421, str(r.status))
+    dump = subprocess.run([os.path.join(BIN, "opend"), "--config", CFG, "--mdns-dump"], capture_output=True, text=True).stdout.strip()
+    pkt = bytes.fromhex(dump)
+    def name(b, i):
+        parts = []
+        while b[i]:
+            n = b[i]; parts.append(b[i+1:i+1+n].decode()); i += n + 1
+        return ".".join(parts), i + 1
+    i = 12; an = int.from_bytes(pkt[6:8], "big"); txt_keys = set(); types = []
+    for _ in range(an):
+        nm, i = name(pkt, i); typ = int.from_bytes(pkt[i:i+2], "big"); rdlen = int.from_bytes(pkt[i+8:i+10], "big"); rd = pkt[i+10:i+10+rdlen]; i += 10 + rdlen; types.append(typ)
+        if typ == 16:
+            j = 0
+            while j < len(rd): n = rd[j]; txt_keys.add(rd[j+1:j+1+n].decode().split("=")[0]); j += n + 1
+    check("mDNS publishes only {name, port, fp} in TXT", txt_keys == {"name", "port", "fp"}, str(txt_keys))
+    check("mDNS payload contains no user data (emails, paths)", b"@" not in pkt and b"/api" not in pkt)
 
     print("== identity")
     a = Client()
@@ -326,4 +368,5 @@ def run_tests(invite):
     out = odctl("scrub"); check("odctl scrub verifies every chunk", "0 corrupt" in out, out)
     log = open(os.path.join(TMP, "opend.log")).read(); check("no handler errors in daemon log", "handler error" not in log, log[-500:])
 
-main()
+if __name__ == "__main__":
+    main()

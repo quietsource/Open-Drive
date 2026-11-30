@@ -1,0 +1,41 @@
+NIM ?= nim
+NIMFLAGS ?= -d:release
+UNAME := $(shell uname -s)
+
+.PHONY: all web assets opend odctl odmount test test-server test-client test-ui bench ci clean install pkg-macos
+all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)
+
+web:
+	cd web && npm install --no-audit --no-fund && npm run build
+
+assets: web
+	python3 tools/pack_assets.py
+
+bin:
+	mkdir -p bin
+
+opend: bin assets
+	$(NIM) c $(NIMFLAGS) -o:bin/opend src/opend.nim
+odctl: bin
+	$(NIM) c $(NIMFLAGS) -o:bin/odctl src/odctl.nim
+odmount: bin
+	$(NIM) c $(NIMFLAGS) -o:bin/odmount src/odmount.nim
+
+# --- CI gates. Every one of these must pass for a release. -------------------------------------
+test-server: all
+	python3 tests/e2e.py                       # TLS gates, auth, files, chunking, sync, WebDAV, pairing, revocation, WS, egress
+test-client: all
+	python3 tests/client_e2e.py                # odmount: pairing, mirror, delta, live watch, conflicts, FUSE mount (needs /dev/fuse)
+test-ui: all
+	@echo "start a daemon, then: node tests/ui.mjs <invite-code>   (see docs/TESTING.md)"
+test: test-server test-client
+ci: test
+bench: all
+	python3 tests/bench.py
+
+install: all
+	install -m 0755 bin/opend bin/odctl bin/odmount $(DESTDIR)/usr/local/bin/
+pkg-macos:
+	packaging/macos/build-pkg.sh
+clean:
+	rm -rf bin web/dist web/dist.bin web/node_modules nimcache

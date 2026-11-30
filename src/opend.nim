@@ -109,6 +109,13 @@ proc ensureCerts() =
   app.hostFp = certFingerprint(app.pp.hostPem)
   app.adminFp = certFingerprint(app.pp.adminPem)
 
+proc memDebug() {.async.} =
+  # developer aid: OD_DEBUG_MEM=1 prints allocator statistics once a second
+  while true:
+    await sleepAsync(1000)
+    if getEnv("OD_DEBUG_MEM") == "2": GC_fullCollect()
+    stderr.writeLine "mem occupied=" & $(getOccupiedMem() div 1048576) & "MiB total=" & $(getTotalMem() div 1048576) & "MiB"
+
 proc housekeeping() {.async.} =
   var ticks = 0
   while true:
@@ -116,6 +123,12 @@ proc housekeeping() {.async.} =
     inc ticks
     try:
       app.db.purgeExpired(); pruneSubs()
+      if ticks mod 60 == 0:    # hourly: keep 90 days of change journal; clients behind the floor re-snapshot
+        let cutoff = nowSec() - 90 * 86400
+        let floor = app.db.scalarInt("SELECT COALESCE(MAX(seq),0) FROM changes WHERE ts<?", pi cutoff)
+        if floor > 0:
+          app.db.exec("DELETE FROM changes WHERE seq<=?", pi floor)
+          app.db.exec("INSERT OR REPLACE INTO meta(k,v) VALUES('journal_floor',?)", ps $floor)
       if ticks mod 360 == 0: discard collectGarbage(app.db, app.bs)
     except CatchableError as e: stderr.writeLine "housekeeping: " & e.msg
 
@@ -123,6 +136,7 @@ proc main() {.async.} =
   var cfgPath = "/etc/opendrive/opend.toml"
   var rootOverride = ""
   let (_, fl) = parseCli(["config", "root"])
+  let dumpMdns = "mdns-dump" in fl
   if "config" in fl: cfgPath = fl["config"]
   if "root" in fl: rootOverride = fl["root"]
   if "help" in fl: usage(); quit 0
@@ -137,6 +151,9 @@ proc main() {.async.} =
   app = App(cfg: cfg, db: db, bs: openBlockStore(cfg.root, db, if cfg.packSmall: 128 * 1024 else: 0),
             pp: pkiPaths(cfg.certDir), hasFts: fts, params: params, version: Version)
   ensureCerts()
+  if dumpMdns:    # CI gate: print the exact mDNS announcement bytes so a test can assert nothing but {name,port,fp} is published
+    let md = Mdns(instance: cfg.instanceName, host: hostLabel(), fp: app.caFp, port: cfg.portTls)
+    echo toHex(cast[seq[byte]](md.announcement(localIPv4s()))); quit 0
   installTreeHook()
   spa = loadAssets()
 
@@ -150,6 +167,7 @@ proc main() {.async.} =
   asyncCheck adm.serve(handler, noop)
   asyncCheck plain.serve(handler, noop)
   asyncCheck housekeeping()
+  if getEnv("OD_DEBUG_MEM").len > 0: asyncCheck memDebug()
 
   let md = Mdns(instance: cfg.instanceName, host: hostLabel(), fp: app.caFp, port: cfg.portTls)
   try: asyncCheck md.start(proc(): seq[string] = localIPv4s())

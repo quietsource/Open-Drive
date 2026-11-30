@@ -124,6 +124,7 @@ proc serveContent*(r: Request, n: Node, manifest: seq[Chunk], size: int64, attac
     let data = app.bs.getBlock(c.hash)
     let a = int(max(0'i64, start - off)); let b = int(min(int64(c.size - 1), stop - off))
     await r.conn.sock.send(if a == 0 and b == data.len - 1: data else: data[a .. b])
+    noteStreamed(data.len)
     off += c.size
 
 proc handleGet*(r: Request, acc: Access) {.async.} =
@@ -354,6 +355,13 @@ proc handleSync(r: Request, sub: string) {.async.} =
         "features": ["chunk-have", "chunk-put", "commit", "changes", "ws-push", "ranges"]}))
   of "changes":
     let since = try: parseBiggestInt(r.query.getOrDefault("since", "0")) except ValueError: 0'i64
+    let floor = app.db.scalarInt("SELECT COALESCE((SELECT v FROM meta WHERE k='journal_floor'),0)")
+    if since > 0 and since < floor:
+      await r.respondJson(200, $(%*{"reset": true, "changes": [], "latest": app.db.latestSeq(me.id)})); return
+    # long-poll: hold the request until the journal moves (<= 30 s) so clients get pushes without rescans
+    var waitMs = (try: min(30, parseInt(r.query.getOrDefault("wait", "0"))) except ValueError: 0) * 1000
+    while waitMs > 0 and app.db.latestSeq(me.id) <= since:
+      await sleepAsync(150); waitMs -= 150
     var a = newJArray()
     for c in app.db.changesSince(me.id, since, 2000):
       a.add %*{"seq": c.seq, "path": c.path, "op": c.op, "aux": c.aux, "rev": c.rev, "device": c.device}

@@ -1,0 +1,18 @@
+[Unit]
+Description=Open Drive daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/opend --config /etc/opendrive/opend.toml
+Restart=always
+RestartSec=3
+LimitNOFILE=8192
+# the daemon needs no privileges beyond its own storage root
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/opendrive /etc/opendrive/certs
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

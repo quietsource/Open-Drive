@@ -1,0 +1,100 @@
+<script setup>
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Icon from './Icon.vue'
+import UploadTray from './UploadTray.vue'
+import { useAuth } from '../stores/auth'
+import { useUi } from '../stores/ui'
+import { useUploads } from '../stores/uploads'
+import { t } from '../lib/i18n'
+import { bytes } from '../lib/format'
+import { connect, disconnect, wsState, onChange } from '../lib/ws'
+
+const auth = useAuth(); const ui = useUi(); const route = useRoute(); const router = useRouter(); const up = useUploads()
+const q = ref(route.query.q || ''); const menu = ref(false)
+const nav = computed(() => [
+  { to: '/files', icon: 'material-symbols:folder-open', label: t('nav.files'), match: 'files' },
+  { to: '/shared', icon: 'material-symbols:group', label: t('nav.shared'), match: 'shared' },
+  { to: '/trash', icon: 'material-symbols:delete', label: t('nav.trash'), match: 'trash' },
+  { to: '/settings', icon: 'material-symbols:settings', label: t('nav.settings'), match: 'settings' },
+  ...(auth.admin ? [{ to: '/admin', icon: 'material-symbols:admin-panel-settings', label: t('nav.admin'), match: 'admin' }] : []),
+])
+let usageTimer; const refreshUsage = () => { clearTimeout(usageTimer); usageTimer = setTimeout(() => auth.loadUsage().catch(() => {}), 800) }
+let offs = []
+onMounted(() => { connect(); up.restore(); auth.loadUsage().catch(() => {}); offs = [onChange(refreshUsage), up.onDone(refreshUsage)] })
+onBeforeUnmount(() => { disconnect(); offs.forEach((f) => f()) })
+watch(() => route.fullPath, () => { ui.navOpen = false })
+watch(() => route.query.q, (v) => { if (route.name === 'search') q.value = v || '' })
+function search() { if (q.value.trim()) router.push({ name: 'search', query: { q: q.value.trim() } }) }
+async function signout() { await auth.logout(); router.replace({ name: 'login' }) }
+const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
+</script>
+<template>
+  <div class="shell">
+    <a class="skip" href="#main">Skip to content</a>
+    <div v-if="ui.navOpen" class="scrim nav-scrim" @click="ui.navOpen = false" />
+    <nav class="nav" :class="{ open: ui.navOpen }" :aria-label="t('app.name')">
+      <div class="brand row"><img src="/icon.svg" width="32" height="32" alt="" /><h3>{{ auth.instance }}</h3></div>
+      <router-link v-for="n in nav" :key="n.to" :to="n.to" class="nav-item" :class="{ active: route.name === n.match }" :aria-current="route.name === n.match ? 'page' : undefined">
+        <Icon :name="n.icon" /><span>{{ n.label }}</span>
+      </router-link>
+      <div class="grow" />
+      <div v-if="auth.usage" class="usage muted">
+        <Icon name="material-symbols:cloud" :size="18" />
+        <span>{{ t('settings.usage.v', { files: auth.usage.files, size: bytes(auth.usage.bytes) }) }}</span>
+      </div>
+    </nav>
+    <header class="bar">
+      <button class="icon-btn menu-btn" :aria-label="t('nav.files')" @click="ui.navOpen = !ui.navOpen"><Icon name="material-symbols:menu" /></button>
+      <form class="search" role="search" @submit.prevent="search">
+        <Icon name="material-symbols:search" class="si" />
+        <input v-model="q" type="search" :placeholder="t('search.placeholder')" :aria-label="t('nav.search')" />
+      </form>
+      <span class="live" :class="wsState" :title="wsState === 'open' ? t('common.live') : t('common.reconnecting')"><i /><span class="lbl">{{ wsState === 'open' ? t('common.live') : t('common.reconnecting') }}</span></span>
+      <div class="acct">
+        <button class="avatar" :aria-label="auth.user.email" aria-haspopup="menu" :aria-expanded="menu" @click="menu = !menu">{{ initial }}</button>
+        <div v-if="menu" class="pop" role="menu" @keydown.esc="menu = false">
+          <div class="who"><b class="ellipsis">{{ auth.user.email }}</b><span class="badge">{{ t('role.' + auth.user.role) }}</span></div>
+          <button class="mi" role="menuitem" @click="router.push('/settings'); menu = false"><Icon name="material-symbols:settings" :size="20" />{{ t('nav.settings') }}</button>
+          <button class="mi" role="menuitem" @click="signout"><Icon name="material-symbols:logout" :size="20" />{{ t('auth.signout') }}</button>
+        </div>
+        <div v-if="menu" class="away" @click="menu = false" />
+      </div>
+    </header>
+    <main id="main" class="main"><slot /></main>
+    <UploadTray />
+  </div>
+</template>
+<style scoped>
+.shell { display: grid; grid-template-columns: var(--nav-w) 1fr; grid-template-rows: var(--bar-h) 1fr; height: 100%; background: var(--md-surface-container-low); }
+.skip { position: absolute; inset-inline-start: 8px; top: -48px; z-index: 100; background: var(--md-primary); color: var(--md-on-primary); padding: 8px 16px; border-radius: var(--r-sm); } .skip:focus { top: 8px; }
+.nav { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 4px; padding: 12px; overflow: auto; }
+.brand { padding: 8px 12px 20px; }
+.nav-item { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border-radius: var(--r-full); color: var(--md-on-surface-variant); font-weight: 500; }
+.nav-item:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+.nav-item.active { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.usage { display: flex; gap: 8px; align-items: center; padding: 12px 16px; font-size: 13px; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 0; }
+.menu-btn { display: none; }
+.search { flex: 1; max-width: 720px; position: relative; }
+.search input { width: 100%; height: 48px; border: 0; border-radius: var(--r-full); background: var(--md-surface-container-high); padding-inline: 52px 20px; font: 400 16px var(--font); color: inherit; }
+.search input:focus { outline: 2px solid var(--md-primary); background: var(--md-surface-container-highest); }
+.si { position: absolute; inset-inline-start: 16px; top: 12px; color: var(--md-on-surface-variant); }
+.live { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--md-on-surface-variant); }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--md-outline); } .live.open i { background: #2e9e5b; }
+.acct { position: relative; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--md-primary); color: var(--md-on-primary); font: 500 16px var(--font); cursor: pointer; }
+.pop { position: absolute; inset-inline-end: 0; top: 48px; z-index: 30; min-width: 260px; background: var(--md-surface-container); border-radius: var(--r-md); box-shadow: 0 4px 16px rgba(0,0,0,.25); padding: 8px 0; }
+.who { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--md-outline-variant); margin-bottom: 4px; align-items: flex-start; }
+.mi { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 16px; border: 0; background: transparent; cursor: pointer; text-align: start; } .mi:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+.away { position: fixed; inset: 0; z-index: 29; }
+.main { background: var(--md-surface); border-start-start-radius: var(--r-xl); overflow: hidden; position: relative; min-width: 0; }
+@media (max-width: 839px) {
+  .shell { grid-template-columns: 1fr; }
+  .nav { position: fixed; inset-block: 0; inset-inline-start: 0; width: 300px; z-index: 45; background: var(--md-surface-container); border-start-end-radius: var(--r-xl); border-end-end-radius: var(--r-xl); translate: -105% 0; transition: translate .25s var(--ease-em); }
+  :dir(rtl).nav { translate: 105% 0; } .nav.open { translate: 0 0; }
+  .nav-scrim { z-index: 44; } .nav { grid-row: auto; }
+  .menu-btn { display: inline-grid; margin-inline-start: 8px; } .bar { padding-inline-start: 0; }
+  .main { border-radius: var(--r-xl) var(--r-xl) 0 0; } .lbl { display: none; }
+}
+</style>
