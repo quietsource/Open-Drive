@@ -66,7 +66,7 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
   </div>
 </template>
 <style scoped>
-.shell { display: grid; grid-template-columns: var(--nav-w) 1fr; grid-template-rows: var(--bar-h) 1fr; height: 100%; background: var(--md-surface-container-low); }
+.shell { display: grid; grid-template-columns: var(--nav-w) 1fr; grid-template-rows: var(--bar-h) 1fr; height: 100%; background: var(--shell-bg); }
 .skip { position: absolute; inset-inline-start: 8px; top: -48px; z-index: 100; background: var(--md-primary); color: var(--md-on-primary); padding: 8px 16px; border-radius: var(--r-sm); } .skip:focus { top: 8px; }
 .nav { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 4px; padding: 12px; overflow: auto; }
 .brand { padding: 8px 12px 20px; }
@@ -88,13 +88,13 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
 .who { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--md-outline-variant); margin-bottom: 4px; align-items: flex-start; }
 .mi { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 16px; border: 0; background: transparent; cursor: pointer; text-align: start; } .mi:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
 .away { position: fixed; inset: 0; z-index: 29; }
-.main { background: var(--md-surface); border-start-start-radius: var(--r-xl); overflow: hidden; position: relative; min-width: 0; }
+.main { background: var(--panel-bg); border: 1px solid var(--panel-border); border-inline-end: 0; border-block-end: 0; border-start-start-radius: var(--r-xl); box-shadow: var(--panel-shadow); overflow: hidden; position: relative; min-width: 0; }
 @media (max-width: 839px) {
   .shell { grid-template-columns: 1fr; }
   .nav { position: fixed; inset-block: 0; inset-inline-start: 0; width: 300px; z-index: 45; background: var(--md-surface-container); border-start-end-radius: var(--r-xl); border-end-end-radius: var(--r-xl); translate: -105% 0; transition: translate .25s var(--ease-em); }
   :dir(rtl).nav { translate: 105% 0; } .nav.open { translate: 0 0; }
   .nav-scrim { z-index: 44; } .nav { grid-row: auto; }
   .menu-btn { display: inline-grid; margin-inline-start: 8px; } .bar { padding-inline-start: 0; }
-  .main { border-radius: var(--r-xl) var(--r-xl) 0 0; } .lbl { display: none; }
+  .main { border-radius: var(--r-xl) var(--r-xl) 0 0; border-inline: 0; } .lbl { display: none; }
 }
 </style>

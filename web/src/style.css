@@ -14,6 +14,14 @@
   --r-xs: 4px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 28px; --r-full: 999px;
   --ease: cubic-bezier(.2, 0, 0, 1); --ease-em: cubic-bezier(.05, .7, .1, 1);
   --nav-w: 280px; --bar-h: 64px; --row-h: 52px;
+  /* surface hierarchy: shell (page) < panel (main content) < card. Dark mode needs wider steps to stay legible. */
+  --shell-bg: var(--md-surface-container-low); --panel-bg: var(--md-surface); --card-bg: var(--md-surface-container-low);
+  --panel-border: transparent; --panel-shadow: none;
+}
+:root[data-theme="dark"] {
+  --shell-bg: var(--md-surface-container-lowest); --panel-bg: var(--md-surface-container-low); --card-bg: var(--md-surface-container);
+  --panel-border: color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  --panel-shadow: 0 0 0 1px color-mix(in srgb, var(--md-on-surface) 4%, transparent), 0 8px 24px rgba(0, 0, 0, .35);
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; }
@@ -60,7 +68,7 @@ button { font: inherit; color: inherit; }
 .help { font-size: 12px; color: var(--md-on-surface-variant); padding: 4px 16px 0; } .err-text { color: var(--md-error); font-size: 13px; }
 
 /* ---- surfaces ---- */
-.card { background: var(--md-surface-container-low); border-radius: var(--r-lg); padding: 20px; }
+.card { background: var(--card-bg); border-radius: var(--r-lg); padding: 20px; }
 .card.outlined { background: transparent; border: 1px solid var(--md-outline-variant); }
 .chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--md-outline); border-radius: var(--r-sm); background: transparent; cursor: pointer; font: 500 14px var(--font); }
 .chip.sel { background: var(--md-secondary-container); border-color: transparent; color: var(--md-on-secondary-container); }

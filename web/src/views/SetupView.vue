@@ -30,5 +30,5 @@ async function submit() {
 </template>
 <style scoped>
 .wrap { height: 100%; display: grid; place-items: center; padding: 16px; overflow: auto; background: linear-gradient(160deg, var(--md-primary-container), var(--md-surface) 60%); }
-.login { width: min(460px, 100%); padding: 32px; background: var(--md-surface-container-low); display: flex; flex-direction: column; gap: 18px; box-shadow: 0 4px 24px rgba(0,0,0,.12); }
+.login { width: min(460px, 100%); padding: 32px; background: var(--card-bg); display: flex; flex-direction: column; gap: 18px; box-shadow: 0 4px 24px rgba(0,0,0,.12); }
 </style>

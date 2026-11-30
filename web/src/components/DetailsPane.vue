@@ -48,7 +48,7 @@ const total = computed(() => props.nodes.reduce((a, n) => a + (n.size || 0), 0))
   </aside>
 </template>
 <style scoped>
-.pane { width: 340px; flex: none; border-inline-start: 1px solid var(--md-outline-variant); overflow: auto; background: var(--md-surface); }
+.pane { width: 340px; flex: none; border-inline-start: 1px solid var(--md-outline-variant); overflow: auto; background: var(--panel-bg); }
 header { padding: 8px 8px 8px 20px; } .pad { padding: 16px 20px; }
 .hero { display: grid; place-items: center; height: 120px; border-radius: var(--r-lg); background: var(--md-surface-container); color: var(--md-primary); }
 dl { display: grid; grid-template-columns: 90px 1fr; gap: 8px 12px; margin: 0; } dt { color: var(--md-on-surface-variant); } dd { margin: 0; word-break: break-word; }

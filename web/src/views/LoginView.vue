@@ -45,7 +45,7 @@ async function submit() {
 </template>
 <style scoped>
 .wrap { height: 100%; display: grid; place-items: center; padding: 16px; overflow: auto; background: linear-gradient(160deg, var(--md-primary-container), var(--md-surface) 60%); }
-.login { width: min(440px, 100%); padding: 32px; background: var(--md-surface-container-low); display: flex; flex-direction: column; gap: 20px; box-shadow: 0 4px 24px rgba(0,0,0,.12); }
+.login { width: min(440px, 100%); padding: 32px; background: var(--card-bg); display: flex; flex-direction: column; gap: 20px; box-shadow: 0 4px 24px rgba(0,0,0,.12); }
 .tabs { display: flex; border-bottom: 1px solid var(--md-outline-variant); } .tabs button { flex: 1; height: 48px; border: 0; background: transparent; cursor: pointer; font-weight: 500; color: var(--md-on-surface-variant); border-bottom: 3px solid transparent; }
 .tabs .sel { color: var(--md-primary); border-bottom-color: var(--md-primary); }
 .lang { display: flex; gap: 8px; align-items: center; justify-content: center; } .lang select { border: 0; background: transparent; color: inherit; font: inherit; }
