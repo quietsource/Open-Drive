@@ -102,3 +102,9 @@ proc jsonEsc*(s: string): string =
     of '\0'..'\x08', '\x0b', '\x0c', '\x0e'..'\x1f': result.add "\\u00" & toHex(ord(c), 2).toLowerAscii
     else: result.add c
   result.add '"'
+
+const JunkNames = [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".apdisk", ".DocumentRevisions-V100",
+                   ".VolumeIcon.icns", "Thumbs.db", "desktop.ini", "$RECYCLE.BIN", "System Volume Information", ".localized"]
+proc isJunkName*(name: string): bool =
+  ## operating-system droppings (Finder/Spotlight/Explorer metadata) that are not the user's files
+  name in JunkNames or name.startsWith("._")

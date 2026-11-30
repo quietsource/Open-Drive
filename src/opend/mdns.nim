@@ -65,7 +65,7 @@ proc send(m: Mdns, ips: seq[string]) {.async.} =
   try: await m.sock.sendTo(MdnsAddr, Port(MdnsPort), m.announcement(ips))
   except CatchableError: discard
 
-proc start*(m: Mdns, currentIps: proc(): seq[string]) {.async.} =
+proc startInner(m: Mdns, currentIps: proc(): seq[string]) {.async.} =
   m.sock = newAsyncSocket(Domain.AF_INET, SockType.SOCK_DGRAM, Protocol.IPPROTO_UDP, buffered = false)
   let fd = m.sock.getFd()
   var one: cint = 1
@@ -96,3 +96,9 @@ proc start*(m: Mdns, currentIps: proc(): seq[string]) {.async.} =
       if (name == Service or name == (m.instance & "." & Service).toLowerAscii or name == (m.host & ".local").toLowerAscii) and typ in [1, 12, 16, 33, 255]:
         await m.send(currentIps()); break
     inc tick
+
+proc start*(m: Mdns, currentIps: proc(): seq[string]) {.async.} =
+  ## Best effort. On a Mac, Bonjour (mDNSResponder) already owns port 5353 and may refuse a second listener;
+  ## the drive is still reachable at <host>.local (published by macOS itself) or by IP, so a failure here is not fatal.
+  try: await startInner(m, currentIps)
+  except CatchableError as e: stderr.writeLine "mdns: service announcement disabled (" & e.msg.splitLines()[0] & ")"

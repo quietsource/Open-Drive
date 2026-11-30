@@ -53,7 +53,7 @@ Or skip the client and map `https://<host>.local:7778/dav/` as a network drive i
 | Host | Status |
 |---|---|
 | **Linux** (bare metal or VM) | native, fully tested |
-| **macOS** | same source, native build expected to work; **not verified** (no Mac available); launchd/`.pkg` packaging untested |
+| **macOS** | same source, reviewed for macOS but **never run on a Mac**; step-by-step guide with an external drive: [`docs/MACOS.md`](docs/MACOS.md) (`packaging/macos/setup.sh` automates it) |
 | **Linux VM on macOS/Windows** | works like Linux. Bridged networking is easiest; with NAT set `OPENDRIVE_EXTRA_IPS=<the Mac/PC LAN address>` |
 | **Docker** (Docker Desktop on Windows/macOS, NAS, servers) | `docker compose up -d`; **Dockerfile untested** (no Docker available here) |
 | **Windows, native `opend.exe`** | **not built.** Run it through Docker Desktop or WSL2 today. See `docs/STATUS.md` for what a native port needs |

@@ -59,6 +59,10 @@ def main():
         ws_events = a.j("GET", "/api/v1/sync/changes?since=0")[1]["changes"]
         check("host changes are in the change journal (clients get them too)", any(c["path"] == "/Copied/deep/er/x.txt" for c in ws_events))
 
+        open(os.path.join(LIB, ".DS_Store"), "wb").write(b"finder"); open(os.path.join(LIB, "._notes.txt"), "wb").write(b"appledouble"); os.makedirs(os.path.join(LIB, ".Spotlight-V100"))
+        open(os.path.join(LIB, "real-after-junk.txt"), "w").write("x"); time.sleep(0.5)
+        check("Finder/Spotlight/AppleDouble droppings are never listed as your files", wait_for(lambda: "real-after-junk.txt" in names()) and not ({".DS_Store", "._notes.txt", ".Spotlight-V100"} & set(names())), str(list(names())))
+
         print("== trash and old versions are plain files too")
         a.j("PUT", "/api/v1/file/notes.txt", body=b"version two of the notes")
         vdir = os.path.join(LIB, ".opendrive", "versions")

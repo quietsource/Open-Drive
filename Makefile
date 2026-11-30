@@ -1,6 +1,12 @@
 NIM ?= nim
 NIMFLAGS ?= -d:release
 UNAME := $(shell uname -s)
+ifeq ($(UNAME),Darwin)
+# Homebrew: OpenSSL 3 is keg-only (macOS's own is LibreSSL, which lacks what we need), argon2 lives under the brew prefix
+BREW := $(shell brew --prefix 2>/dev/null)
+OSSL := $(shell brew --prefix openssl@3 2>/dev/null)
+NIMFLAGS += --passC:-I$(OSSL)/include --passC:-I$(BREW)/include --passL:-L$(OSSL)/lib --passL:-L$(BREW)/lib --passL:-Wl,-rpath,$(OSSL)/lib --passL:-Wl,-rpath,$(BREW)/lib
+endif
 
 .PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-audit test-ui bench ci clean install pkg-macos
 all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)

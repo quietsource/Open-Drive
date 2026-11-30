@@ -25,8 +25,9 @@ proc statInfo*(path: string): FInfo =
   result.ino = int64(st.st_ino); result.dev = int64(st.st_dev); result.nlink = int64(st.st_nlink)
 
 proc utimensat(dirfd: cint, path: cstring, times: ptr Timespec, flags: cint): cint {.importc, header: "<sys/stat.h>".}
-const AT_FDCWD = -100.cint
-const AT_SYMLINK_NOFOLLOW = 0x100.cint
+# these differ between Linux and macOS: take them from the C headers, never hard-code them
+var AT_FDCWD {.importc: "AT_FDCWD", header: "<fcntl.h>".}: cint
+var AT_SYMLINK_NOFOLLOW {.importc: "AT_SYMLINK_NOFOLLOW", header: "<fcntl.h>".}: cint
 
 proc setMtimeNs*(path: string, ns: int64) =
   var ts: array[2, Timespec]

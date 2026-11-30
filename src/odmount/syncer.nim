@@ -68,6 +68,8 @@ proc jget(s: Syncer, path: string): (int, JsonNode) = s.cl.jsonReq("GET", path)
 # ---------------------------------------------------------------------------- push
 proc markDirty*(s: Syncer, rel: string) =
   if rel.startsWith("/.opendrive") or rel == "": return
+  for seg in rel.split('/'):
+    if isJunkName(seg): return
   s.dirty[rel] = ms()
 
 proc commitJson(s: Syncer, rel: string, info: FInfo, kind: string, chunks: JsonNode, link: string, row: Row): (int, JsonNode) =

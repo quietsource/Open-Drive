@@ -334,6 +334,7 @@ proc reindexDir*(db: Db, owner: int64, rel: string, recursive: bool, quietMs = 2
   for kind, p in walkDir(disk):
     let name = p.extractFilename()
     if rel == "/" and name == Meta: continue
+    if isJunkName(name): continue
     if name.contains('\0') or name.len == 0: continue
     seen.add name
     let fi = statInfo(p)

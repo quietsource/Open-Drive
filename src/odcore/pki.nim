@@ -11,8 +11,16 @@ proc pkiPaths*(certDir: string): PkiPaths =
            hostKey: certDir / "host.key", hostPem: certDir / "host.pem",
            adminKey: certDir / "admin.key", adminPem: certDir / "admin.pem")
 
+proc opensslBin(): string =
+  ## macOS ships LibreSSL as /usr/bin/openssl; prefer a real OpenSSL 3 (Homebrew) when present
+  let env = getEnv("OPENDRIVE_OPENSSL")
+  if env.len > 0: return env
+  for c in ["/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl"]:
+    if fileExists(c): return c
+  "openssl"
+
 proc sh(args: seq[string], input = ""): string =
-  var p = startProcess("openssl", args = args, options = {poStdErrToStdOut, poUsePath})
+  var p = startProcess(opensslBin(), args = args, options = {poStdErrToStdOut, poUsePath})
   if input.len > 0: p.inputStream.write(input)
   p.inputStream.close()
   result = p.outputStream.readAll()
@@ -88,7 +96,12 @@ proc issueAdminCert*(pp: PkiPaths) =
 
 proc certCoversNames*(certFile: string, dnsNames, ips: seq[string]): bool =
   if not fileExists(certFile): return false
-  let txt = sh(@["x509", "-in", certFile, "-noout", "-ext", "subjectAltName"])
+  let full = sh(@["x509", "-in", certFile, "-noout", "-text"])     # -text works on OpenSSL and LibreSSL alike (-ext does not)
+  var txt = ""
+  let at = full.find("Subject Alternative Name")
+  if at >= 0:
+    let lines = full[at .. ^1].splitLines()
+    if lines.len > 1: txt = lines[1]
   for d in dnsNames:
     if ("DNS:" & d) notin txt: return false
   for i in ips:
