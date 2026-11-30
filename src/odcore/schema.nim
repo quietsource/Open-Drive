@@ -1,0 +1,74 @@
+import sqlite
+
+const SchemaVersion* = 1
+const Schema = """
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  role TEXT NOT NULL CHECK(role IN ('owner','admin','member','guest')),
+  state TEXT NOT NULL CHECK(state IN ('invited','active','disabled')),
+  pwhash TEXT, totp_secret TEXT, totp_enabled INTEGER NOT NULL DEFAULT 0,
+  case_sensitive INTEGER NOT NULL DEFAULT 0, prefs TEXT NOT NULL DEFAULT '{}',
+  created INTEGER NOT NULL, last_login INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS invites(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS devices(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, cert_fp TEXT NOT NULL UNIQUE, created INTEGER NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0, last_seen INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, refresh_hash TEXT UNIQUE,
+  device_id INTEGER, csrf TEXT, created INTEGER NOT NULL, expires INTEGER NOT NULL,
+  refresh_expires INTEGER NOT NULL DEFAULT 0, ip TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS pair_tokens(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  secret TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS app_passwords(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS nodes(
+  id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  path TEXT NOT NULL, path_ci TEXT NOT NULL, parent TEXT NOT NULL, name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('file','dir','symlink')),
+  size INTEGER NOT NULL DEFAULT 0, mtime INTEGER NOT NULL DEFAULT 0, birthtime INTEGER NOT NULL DEFAULT 0,
+  mode INTEGER NOT NULL DEFAULT 420, xattrs TEXT NOT NULL DEFAULT '{}', link TEXT NOT NULL DEFAULT '',
+  hardlink INTEGER NOT NULL DEFAULT 0, manifest TEXT NOT NULL DEFAULT '', mime TEXT NOT NULL DEFAULT '',
+  rev INTEGER NOT NULL DEFAULT 1, vv TEXT NOT NULL DEFAULT '{}', device INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0, conflict_of INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(owner, path));
+CREATE INDEX IF NOT EXISTS nodes_parent ON nodes(owner, parent, deleted);
+CREATE INDEX IF NOT EXISTS nodes_ci ON nodes(owner, path_ci);
+CREATE INDEX IF NOT EXISTS nodes_conflict ON nodes(owner, conflict_of) WHERE conflict_of != 0;
+CREATE TABLE IF NOT EXISTS versions(
+  id INTEGER PRIMARY KEY, owner INTEGER NOT NULL, path TEXT NOT NULL, rev INTEGER NOT NULL,
+  manifest TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, ts INTEGER NOT NULL, reason TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS versions_path ON versions(owner, path);
+CREATE TABLE IF NOT EXISTS changes(
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL, path TEXT NOT NULL,
+  op TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, device INTEGER NOT NULL DEFAULT 0, aux TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS changes_owner ON changes(owner, seq);
+CREATE TABLE IF NOT EXISTS blocks(
+  hash TEXT PRIMARY KEY, size INTEGER NOT NULL, pack INTEGER, off INTEGER NOT NULL DEFAULT 0, len INTEGER NOT NULL, ts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS block_owners(
+  hash TEXT NOT NULL, owner INTEGER NOT NULL, PRIMARY KEY(hash, owner)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS shares(
+  id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  path TEXT NOT NULL, grantee INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  perm TEXT NOT NULL CHECK(perm IN ('read','write')), created INTEGER NOT NULL,
+  UNIQUE(owner, path, grantee))
+"""
+
+proc migrate*(db: Db): bool =
+  ## returns true when FTS5 is available
+  db.exec("PRAGMA journal_mode=WAL")
+  db.exec("PRAGMA synchronous=NORMAL")
+  db.exec("PRAGMA foreign_keys=ON")
+  db.execScript(Schema)
+  db.exec("INSERT OR IGNORE INTO meta(k,v) VALUES('schema', ?)", ps $SchemaVersion)
+  try:
+    db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(body, tokenize='unicode61')")
+    result = true
+  except DbError: result = false

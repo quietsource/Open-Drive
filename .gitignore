@@ -1,0 +1,6 @@
+bin/
+nimcache/
+web/node_modules/
+web/dist/
+web/dist.bin
+*.o

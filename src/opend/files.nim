@@ -1,0 +1,464 @@
+## File API, chunked sync endpoints (ODS/1), sharing, trash, versions, search.
+import std/[asyncdispatch, asyncnet, json, strutils, tables, os, sets]
+import ../odcore/[sqlite, identity, util, ffi, tree, chunker, blockstore, gc]
+import http, state, auth
+
+type Access* = tuple[owner: int64, path: string]
+
+proc nsFromMs(ms: int64): int64 = ms * 1_000_000
+
+proc nodeJson*(n: Node, chunks = false): JsonNode =
+  result = %*{"id": n.id, "path": n.path, "name": n.name, "kind": n.kind, "size": n.size,
+              "mtime": n.mtime div 1_000_000, "mtime_ns": $n.mtime, "birthtime_ns": $n.birthtime, "mode": n.mode,
+              "rev": n.rev, "mime": n.mime, "deleted": n.deleted}
+  if n.hardlink != 0: result["hardlink"] = %n.hardlink
+  if n.link.len > 0: result["link"] = %n.link
+  if n.xattrs.len > 2: result["xattrs"] = (try: parseJson(n.xattrs) except CatchableError: newJObject())
+  if n.conflictOf != 0: result["conflict"] = %true
+  if n.deleted: result["deleted_at"] = %n.deletedAt
+  if chunks:
+    var a = newJArray()
+    for c in parseManifest(n.manifest): a.add %*{"h": c.hash, "s": c.size}
+    result["chunks"] = a
+
+proc writable(u: User): bool = u.role != "guest"
+
+proc resolve*(r: Request, rawPath: string, needWrite: bool): Access =
+  ## Who owns the tree being addressed and may the caller do this there?
+  authenticate(r)
+  let me = r.session.user
+  var path: string
+  try: path = cleanPath(rawPath)
+  except ValueError: raise httpErr(400, "invalid path")
+  if needWrite and not me.writable: raise httpErr(403, "guest accounts are read-only")
+  if r.session.kind == "web" and path.startsWith("/.conflicts") and needWrite: discard
+  if r.query.hasKey("as") and r.query["as"] != $me.id:
+    var owner: int64
+    try: owner = parseBiggestInt(r.query["as"])
+    except ValueError: raise httpErr(400, "bad owner")
+    if not app.db.shareCovers(owner, me.id, path, needWrite): raise httpErr(403, "not shared with you")
+    return (owner, path)
+  (me.id, path)
+
+proc caseSens*(owner: int64): bool = app.db.userById(owner)[1].caseSensitive
+
+proc deviceName(id: int64): string =
+  if id == 0: "web" else: app.db.one("SELECT name FROM devices WHERE id=?", pi id).join("")
+
+proc parseIntHdr(r: Request, name: string, d: int64): int64 =
+  try: parseBiggestInt(r.header(name, $d)) except ValueError: d
+
+proc reqMtime(r: Request): int64 =
+  if r.headers.hasKey("x-od-mtime-ns"):
+    try: return parseBiggestInt(r.header("x-od-mtime-ns")) except ValueError: discard
+  if r.headers.hasKey("x-od-mtime"):
+    try: return nsFromMs(parseBiggestInt(r.header("x-od-mtime"))) except ValueError: discard
+  nowNs()
+
+proc reportCommit(r: Request, cr: CommitResult, code = 200) {.async.} =
+  var j = %*{"outcome": cr.outcome, "node": nodeJson(cr.node, true)}
+  if cr.conflictPath.len > 0: j["conflict_path"] = %cr.conflictPath
+  await r.respondJson(if cr.outcome == "created": 201 else: code, $j)
+
+proc indexText(owner: int64, n: Node) =
+  if not app.hasFts or n.kind != "file" or n.size > 1_048_576 or not isTextMime(n.mime): return
+  var body = ""
+  try:
+    for c in parseManifest(n.manifest): body.add app.bs.getBlock(c.hash)
+  except CatchableError: return
+  if body.len > 262144: body.setLen 262144
+  app.db.ftsIndex(n.id, body)
+
+# ---- download -------------------------------------------------------------------------------
+proc parseRange(h: string, size: int64): (bool, int64, int64) =
+  ## (ok, start, endInclusive); single range only
+  if not h.startsWith("bytes="): return (false, 0, 0)
+  let spec = h[6 .. ^1].split(',')[0].strip()
+  let dash = spec.find('-')
+  if dash < 0: return (false, 0, 0)
+  try:
+    if dash == 0:
+      let n = parseBiggestInt(spec[1 .. ^1])
+      return (true, max(0'i64, size - n), size - 1)
+    let a = parseBiggestInt(spec[0 ..< dash])
+    let b = if dash == spec.len - 1: size - 1 else: min(parseBiggestInt(spec[dash+1 .. ^1]), size - 1)
+    if a > b or a >= size: return (false, 0, 0)
+    (true, a, b)
+  except ValueError: (false, 0, 0)
+
+proc contentDisposition(name: string, attach: bool): string =
+  (if attach: "attachment" else: "inline") & "; filename=\"" & name.multiReplace(("\"", "_"), ("\\", "_"), ("\r", ""), ("\n", "")).replace("/", "_") &
+    "\"; filename*=UTF-8''" & urlEncodePath(name)
+
+proc safeMime(m: string): string =
+  # user HTML/SVG/XML is never rendered same-origin as the app
+  let base = m.split(';')[0].toLowerAscii
+  if base in ["text/html", "application/xhtml+xml", "text/xml", "application/xml", "image/svg+xml", "text/javascript"]:
+    "text/plain; charset=utf-8"
+  else: m
+
+proc serveContent*(r: Request, n: Node, manifest: seq[Chunk], size: int64, attach = false) {.async.} =
+  let etag = "\"" & sha256Hex(n.manifest & ":" & $n.mtime)[0 ..< 24] & "\""
+  var hs = @[("ETag", etag), ("Accept-Ranges", "bytes"), ("Content-Type", (if attach: "application/octet-stream" else: safeMime(n.mime))),
+             ("Content-Disposition", contentDisposition(n.name, attach)),
+             ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'"),
+             ("Cache-Control", "private, no-cache")]
+  if r.header("if-none-match") == etag:
+    await r.sendHead(304, [("ETag", etag)], 0); return
+  var start = 0'i64
+  var stop = size - 1
+  var code = 200
+  if r.headers.hasKey("range"):
+    let (ok, a, b) = parseRange(r.header("range"), size)
+    if not ok:
+      await r.sendHead(416, [("Content-Range", "bytes */" & $size)], 0); return
+    start = a; stop = b; code = 206
+    hs.add ("Content-Range", "bytes " & $a & "-" & $b & "/" & $size)
+  let length = if size == 0: 0'i64 else: stop - start + 1
+  await r.sendHead(code, hs, length)
+  if r.meth == "HEAD" or length == 0: return
+  var off = 0'i64
+  for c in manifest:
+    if off + c.size <= start: off += c.size; continue
+    if off > stop: break
+    let data = app.bs.getBlock(c.hash)
+    let a = int(max(0'i64, start - off)); let b = int(min(int64(c.size - 1), stop - off))
+    await r.conn.sock.send(if a == 0 and b == data.len - 1: data else: data[a .. b])
+    off += c.size
+
+proc handleGet*(r: Request, acc: Access) {.async.} =
+  let (ok, n) = app.db.getNode(acc.owner, acc.path)
+  if not ok: raise httpErr(404, "not found")
+  if n.kind == "dir": raise httpErr(400, "is a directory")
+  let attach = r.query.getOrDefault("download", "") == "1"
+  if r.query.hasKey("version"):
+    for v in app.db.versionsOf(acc.owner, acc.path):
+      if $v.id == r.query["version"]:
+        var n2 = n; n2.manifest = v.manifest; n2.mtime = v.mtime; n2.size = v.size
+        await serveContent(r, n2, parseManifest(v.manifest), v.size, attach); return
+    raise httpErr(404, "no such version")
+  if n.kind == "symlink": await r.respondJson(200, $nodeJson(n)); return
+  await serveContent(r, n, parseManifest(n.manifest), n.size, attach)
+
+# ---- upload ---------------------------------------------------------------------------------
+proc handlePut*(r: Request, acc: Access) {.async.} =
+  var kind = r.header("x-od-kind", "file")
+  if kind notin ["file", "dir", "symlink"]: raise httpErr(400, "bad kind")
+  if acc.path == "/": raise httpErr(400, "cannot write root")
+  if r.header("if-none-match") == "*" and app.db.getNode(acc.owner, acc.path)[0]: raise httpErr(412, "already exists")
+  var req = CommitReq(path: acc.path, kind: kind, mtime: reqMtime(r), mode: parseIntHdr(r, "x-od-mode", (if kind == "dir": 493 else: 420)),
+                      baseRev: parseIntHdr(r, "x-od-base-rev", -1), deviceId: r.deviceId, link: r.header("x-od-link-target"),
+                      birthtime: 0, hardlink: parseIntHdr(r, "x-od-hardlink", 0), mime: "")
+  req.deviceName = deviceName(r.deviceId)
+  if r.headers.hasKey("x-od-xattrs"):
+    try: req.xattrs = $parseJson(r.header("x-od-xattrs")) except CatchableError: raise httpErr(400, "bad xattrs")
+  if kind == "file":
+    var ch = newChunker(app.params)
+    var manifest: seq[Chunk]
+    let emit = proc(c: string) =
+      let h = sha256Hex(c)
+      discard app.bs.putBlock(h, c)
+      app.db.claimBlock(acc.owner, h)
+      manifest.add (hash: h, size: c.len)
+    while true:
+      let part = await r.nextBodyPart()
+      if part.len == 0: break
+      ch.feed(part, emit)
+    ch.finish(emit)
+    app.bs.sync()
+    req.manifest = manifest
+  else:
+    discard await r.readBody(64 * 1024)
+  var cr: CommitResult
+  try: cr = app.db.commit(acc.owner, req, caseSens(acc.owner))
+  except TreeError as e: raise httpErr(e.code, e.msg)
+  if cr.outcome in ["created", "updated", "conflict-won"] and kind == "file": indexText(acc.owner, cr.node)
+  audit("file.put", r.session.user.email, clientIp(r), acc.path & " " & cr.outcome)
+  await reportCommit(r, cr)
+
+# ---- directory listing, metadata, delete --------------------------------------------------
+proc handleTree(r: Request, rawPath: string) {.async.} =
+  let acc = resolve(r, rawPath, false)
+  var cur: Node
+  if acc.path == "/":
+    cur = Node(path: "/", kind: "dir", name: "", mode: 493, rev: 1)
+  else:
+    let (ok, n) = app.db.getNode(acc.owner, acc.path)
+    if not ok: raise httpErr(404, "not found")
+    if n.kind != "dir": raise httpErr(400, "not a directory")
+    cur = n
+  var entries = newJArray()
+  for n in app.db.listDir(acc.owner, acc.path):
+    if n.name == ".conflicts" and r.query.getOrDefault("hidden", "") != "1": continue
+    entries.add nodeJson(n)
+  await r.respondJson(200, $(%*{"node": nodeJson(cur), "entries": entries, "owner": acc.owner}))
+
+proc handleMeta(r: Request, rawPath: string) {.async.} =
+  let writing = r.meth == "PATCH"
+  let acc = resolve(r, rawPath, writing)
+  let (ok, n) = app.db.getNode(acc.owner, acc.path)
+  if not ok: raise httpErr(404, "not found")
+  if not writing:
+    var j = nodeJson(n, true)
+    var vs = newJArray()
+    for v in app.db.versionsOf(acc.owner, acc.path): vs.add %*{"id": v.id, "rev": v.rev, "size": v.size, "ts": v.ts, "reason": v.reason}
+    j["versions"] = vs
+    await r.respondJson(200, $j); return
+  let b = await parseJsonBody(r)
+  var sets: seq[string]; var args: seq[P]
+  if b.hasKey("mtime_ns"): sets.add "mtime=?"; args.add pi parseBiggestInt(b["mtime_ns"].getStr("0"))
+  elif b.hasKey("mtime"): sets.add "mtime=?"; args.add pi nsFromMs(b["mtime"].getBiggestInt())
+  if b.hasKey("mode"): sets.add "mode=?"; args.add pi b["mode"].getInt()
+  if b.hasKey("xattrs"): sets.add "xattrs=?"; args.add ps $b["xattrs"]
+  var j = nodeJson(n)
+  if sets.len > 0:
+    app.db.transaction:
+      app.db.exec("UPDATE nodes SET " & sets.join(",") & ",rev=rev+1 WHERE id=?", args & @[pi n.id])
+      discard app.db.journal(acc.owner, acc.path, "put", n.rev + 1, r.deviceId)
+    j = nodeJson(app.db.getNode(acc.owner, acc.path)[1])
+  if b.hasKey("name") and b["name"].kind == JString:
+    let nn = b["name"].getStr()
+    if nn.len == 0 or '/' in nn or nn in [".", ".."]: raise httpErr(400, "bad name")
+    let dst = (if parentOf(acc.path) == "/": "" else: parentOf(acc.path)) & "/" & nn
+    try: app.db.move(acc.owner, acc.path, dst, r.deviceId, caseSens(acc.owner))
+    except TreeError as e: raise httpErr(e.code, e.msg)
+    j = nodeJson(app.db.getNode(acc.owner, dst)[1])
+  await r.respondJson(200, $j)
+
+proc handleDelete*(r: Request, acc: Access) {.async.} =
+  try: app.db.softDelete(acc.owner, acc.path, r.deviceId)
+  except TreeError as e: raise httpErr(e.code, e.msg)
+  audit("file.delete", r.session.user.email, clientIp(r), acc.path)
+  await r.respondJson(200, "{\"ok\":true,\"trashed\":true}")
+
+proc handleMoveCopy(r: Request, copy: bool) {.async.} =
+  authenticate(r)
+  let b = await parseJsonBody(r)
+  let src = resolve(r, b.getOrDefault("from").getStr(), true)
+  let dstPath = (try: cleanPath(b.getOrDefault("to").getStr()) except ValueError: raise httpErr(400, "bad destination"))
+  let overwrite = b.getOrDefault("overwrite").getBool(false)
+  try:
+    if copy: app.db.copyTree(src.owner, src.path, dstPath, r.deviceId, caseSens(src.owner), overwrite)
+    else: app.db.move(src.owner, src.path, dstPath, r.deviceId, caseSens(src.owner), overwrite)
+  except TreeError as e: raise httpErr(e.code, e.msg)
+  audit(if copy: "file.copy" else: "file.move", r.session.user.email, clientIp(r), src.path & " -> " & dstPath)
+  await r.respondJson(200, $(%*{"ok": true, "node": nodeJson(app.db.getNode(src.owner, dstPath)[1])}))
+
+# ---- trash & versions & search & shares ------------------------------------------------
+proc handleTrash(r: Request) {.async.} =
+  authenticate(r)
+  let me = r.session.user
+  if r.meth == "GET":
+    var a = newJArray()
+    for n in app.db.trashList(me.id): a.add nodeJson(n)
+    await r.respondJson(200, $(%*{"entries": a})); return
+  if not me.writable: raise httpErr(403, "guest accounts are read-only")
+  let b = await parseJsonBody(r)
+  let action = b.getOrDefault("action").getStr()
+  try:
+    case action
+    of "restore": app.db.restore(me.id, cleanPath(b["path"].getStr()), r.deviceId, me.caseSensitive)
+    of "purge": app.db.purge(me.id, cleanPath(b["path"].getStr()))
+    of "empty":
+      for n in app.db.trashList(me.id): app.db.purge(me.id, n.path)
+    else: raise httpErr(400, "unknown action")
+  except TreeError as e: raise httpErr(e.code, e.msg)
+  except ValueError: raise httpErr(400, "invalid path")
+  audit("trash." & action, me.email, clientIp(r), b.getOrDefault("path").getStr())
+  await r.respondJson(200, "{\"ok\":true}")
+
+proc handleVersions(r: Request) {.async.} =
+  let acc = resolve(r, r.query.getOrDefault("path", ""), r.meth == "POST")
+  if r.meth == "GET":
+    var vs = newJArray()
+    for v in app.db.versionsOf(acc.owner, acc.path): vs.add %*{"id": v.id, "rev": v.rev, "size": v.size, "mtime": v.mtime div 1_000_000, "ts": v.ts, "reason": v.reason}
+    await r.respondJson(200, $(%*{"versions": vs})); return
+  let b = await parseJsonBody(r)
+  let vid = $b.getOrDefault("id").getInt()
+  for v in app.db.versionsOf(acc.owner, acc.path):
+    if $v.id == vid:
+      let (_, cur) = app.db.getNode(acc.owner, acc.path, true)
+      let req = CommitReq(path: acc.path, kind: "file", manifest: parseManifest(v.manifest), mtime: nowNs(), mode: cur.mode, baseRev: -1, deviceId: r.deviceId)
+      try:
+        let cr = app.db.commit(acc.owner, req, caseSens(acc.owner))
+        await reportCommit(r, cr)
+      except TreeError as e: raise httpErr(e.code, e.msg)
+      return
+  raise httpErr(404, "no such version")
+
+proc handleSearch(r: Request) {.async.} =
+  authenticate(r)
+  let q = r.query.getOrDefault("q", "")
+  if q.len > 200: raise httpErr(400, "query too long")
+  var a = newJArray()
+  for n in app.db.search(r.session.user.id, q, 100, app.hasFts): a.add nodeJson(n)
+  await r.respondJson(200, $(%*{"results": a}))
+
+proc handleShare(r: Request) {.async.} =
+  authenticate(r)
+  let me = r.session.user
+  case r.meth
+  of "POST":
+    if not me.writable: raise httpErr(403, "guest accounts are read-only")
+    let b = await parseJsonBody(r)
+    var path: string
+    try: path = cleanPath(b.getOrDefault("path").getStr())
+    except ValueError: raise httpErr(400, "invalid path")
+    let perm = b.getOrDefault("perm").getStr("read")
+    if perm notin ["read", "write"]: raise httpErr(400, "perm must be read or write")
+    if path != "/" and not app.db.getNode(me.id, path)[0]: raise httpErr(404, "path not found")
+    let (ok, g) = app.db.userByEmail(b.getOrDefault("email").getStr())
+    if not ok or g.state != "active": raise httpErr(404, "no active user with that email")
+    if g.id == me.id: raise httpErr(400, "cannot share with yourself")
+    app.db.exec("INSERT INTO shares(owner,path,grantee,perm,created) VALUES(?,?,?,?,?) ON CONFLICT(owner,path,grantee) DO UPDATE SET perm=excluded.perm",
+                pi me.id, ps path, pi g.id, ps perm, pi nowSec())
+    audit("share.create", me.email, clientIp(r), path & " -> " & g.email & " " & perm)
+    await r.respondJson(200, "{\"ok\":true}")
+  of "DELETE":
+    let id = r.query.getOrDefault("id")
+    app.db.exec("DELETE FROM shares WHERE id=? AND (owner=? OR grantee=?)", ps id, pi me.id, pi me.id)
+    await r.respondJson(200, "{\"ok\":true}")
+  else:
+    var mine = newJArray(); var withMe = newJArray()
+    for s in app.db.query("SELECT s.id,s.path,s.perm,u.email FROM shares s JOIN users u ON u.id=s.grantee WHERE s.owner=?", pi me.id):
+      mine.add %*{"id": parseInt(s[0]), "path": s[1], "perm": s[2], "email": s[3]}
+    for s in app.db.query("SELECT s.id,s.path,s.perm,u.email,s.owner FROM shares s JOIN users u ON u.id=s.owner WHERE s.grantee=?", pi me.id):
+      withMe.add %*{"id": parseInt(s[0]), "path": s[1], "perm": s[2], "email": s[3], "owner": parseInt(s[4])}
+    await r.respondJson(200, $(%*{"by_me": mine, "with_me": withMe}))
+
+proc handleMe(r: Request) {.async.} =
+  authenticate(r)
+  let me = r.session.user
+  if r.meth == "PATCH":
+    let b = await parseJsonBody(r)
+    if b.hasKey("prefs"):
+      let s = $b["prefs"]
+      if s.len > 65536: raise httpErr(413, "prefs too large")
+      app.db.exec("UPDATE users SET prefs=? WHERE id=?", ps s, pi me.id)
+    if b.hasKey("caseSensitive"):
+      app.db.exec("UPDATE users SET case_sensitive=? WHERE id=?", pi(if b["caseSensitive"].getBool(): 1 else: 0), pi me.id)
+  let u = app.db.userById(me.id)[1]
+  let usage = app.db.one("SELECT COUNT(*), COALESCE(SUM(size),0) FROM nodes WHERE owner=? AND kind='file' AND deleted=0", pi me.id)
+  await r.respondJson(200, $(%*{"user": userJson(u), "usage": {"files": parseInt(usage[0]), "bytes": parseBiggestInt(usage[1])}}))
+
+# ---- ODS/1: chunk-level sync -----------------------------------------------------------------
+proc handleSync(r: Request, sub: string) {.async.} =
+  authenticate(r)
+  let me = r.session.user
+  case sub
+  of "handshake":
+    let name = if r.deviceId != 0: deviceName(r.deviceId) else: "web"
+    await r.respondJson(200, $(%*{"protocol": "ods/1", "server": app.cfg.instanceName,
+        "chunker": {"min": app.params.minSize, "avg": app.params.avgSize, "max": app.params.maxSize, "algorithm": "fastcdc-gear64-n2"},
+        "cursor": app.db.latestSeq(me.id), "user": userJson(me), "device_id": r.deviceId, "device_name": name,
+        "features": ["chunk-have", "chunk-put", "commit", "changes", "ws-push", "ranges"]}))
+  of "changes":
+    let since = try: parseBiggestInt(r.query.getOrDefault("since", "0")) except ValueError: 0'i64
+    var a = newJArray()
+    for c in app.db.changesSince(me.id, since, 2000):
+      a.add %*{"seq": c.seq, "path": c.path, "op": c.op, "aux": c.aux, "rev": c.rev, "device": c.device}
+    await r.respondJson(200, $(%*{"changes": a, "latest": app.db.latestSeq(me.id)}))
+  of "snapshot":
+    # paged full listing used once at first sync; afterwards only the journal is read
+    let after = r.query.getOrDefault("after", "")
+    var a = newJArray()
+    var last = after
+    for row in app.db.query("SELECT id FROM nodes WHERE owner=? AND deleted=0 AND path>? AND path!='/' ORDER BY path LIMIT 2000", pi me.id, ps after):
+      let n = app.db.nodeById(parseBiggestInt(row[0]))[1]
+      a.add nodeJson(n, true); last = n.path
+    await r.respondJson(200, $(%*{"nodes": a, "next": (if a.len == 2000: last else: ""), "cursor": app.db.latestSeq(me.id)}))
+  of "have":
+    if not me.writable: raise httpErr(403, "read-only")
+    let b = await parseJsonBody(r)
+    var missing = newJArray()
+    if b.hasKey("hashes"):
+      for h in b["hashes"]:
+        let hs = h.getStr()
+        if hs.len != 64 or not isHex(hs): raise httpErr(400, "bad hash")
+        # dedup is physical only: a block uploaded by someone else is NOT reported as present,
+        # so `have` cannot be used to probe other users' content.
+        if not (app.bs.hasBlock(hs) and app.db.ownsBlock(me.id, hs)): missing.add %hs
+    await r.respondJson(200, $(%*{"missing": missing}))
+  of "commit":
+    if not me.writable: raise httpErr(403, "read-only")
+    let b = await parseJsonBody(r)
+    var path: string
+    try: path = cleanPath(b.getOrDefault("path").getStr())
+    except ValueError: raise httpErr(400, "invalid path")
+    var req = CommitReq(path: path, kind: b.getOrDefault("kind").getStr("file"), mode: b.getOrDefault("mode").getInt(420),
+                        baseRev: (if b.hasKey("base_rev"): b["base_rev"].getBiggestInt() else: -1), deviceId: r.deviceId,
+                        link: b.getOrDefault("link").getStr(), hardlink: b.getOrDefault("hardlink").getBiggestInt(0))
+    req.deviceName = deviceName(r.deviceId)
+    req.mtime = (try: parseBiggestInt(b.getOrDefault("mtime_ns").getStr("0")) except ValueError: 0'i64)
+    if req.mtime == 0: req.mtime = nowNs()
+    req.birthtime = (try: parseBiggestInt(b.getOrDefault("birthtime_ns").getStr("0")) except ValueError: 0'i64)
+    if b.hasKey("xattrs"): req.xattrs = $b["xattrs"]
+    var missing = newJArray()
+    if b.hasKey("chunks"):
+      for c in b["chunks"]:
+        let h = c.getOrDefault("h").getStr()
+        if h.len != 64 or not isHex(h): raise httpErr(400, "bad chunk hash")
+        if not (app.bs.hasBlock(h) and app.db.ownsBlock(me.id, h)): missing.add %h
+        req.manifest.add (hash: h, size: c.getOrDefault("s").getInt())
+    if missing.len > 0: await r.respondJson(409, $(%*{"error": "chunks missing", "missing": missing})); return
+    var cr: CommitResult
+    try: cr = app.db.commit(me.id, req, me.caseSensitive)
+    except TreeError as e: raise httpErr(e.code, e.msg)
+    if cr.outcome in ["created", "updated", "conflict-won"] and req.kind == "file": indexText(me.id, cr.node)
+    await reportCommit(r, cr)
+  else:
+    if sub.startsWith("chunk/"):
+      let h = sub[6 .. ^1]
+      if h.len != 64 or not isHex(h): raise httpErr(400, "bad hash")
+      if r.meth == "PUT":
+        if not me.writable: raise httpErr(403, "read-only")
+        var body = ""
+        while true:
+          let p = await r.nextBodyPart()
+          if p.len == 0: break
+          body.add p
+          if body.len > 16 * 1024 * 1024: raise httpErr(413, "chunk too large")
+        if sha256Hex(body) != h: raise httpErr(400, "hash mismatch")
+        let fresh = app.bs.putBlock(h, body)
+        app.bs.sync()
+        app.db.claimBlock(me.id, h)
+        await r.respondJson(if fresh: 201 else: 200, "{\"ok\":true}")
+      elif r.meth == "GET" or r.meth == "HEAD":
+        if not (app.bs.hasBlock(h) and app.db.ownsBlock(me.id, h)): raise httpErr(404, "no such chunk")
+        let data = app.bs.getBlock(h)
+        await r.respond(200, data, "application/octet-stream", [("Cache-Control", "private, immutable")])
+      else: raise httpErr(405, "method not allowed")
+    else: raise httpErr(404, "not found")
+
+proc handleFileRoute*(r: Request, prefix, rest: string) {.async.} =
+  case prefix
+  of "tree": await handleTree(r, rest)
+  of "meta": await handleMeta(r, rest)
+  of "file":
+    # spec alias: /file/{path}/meta -> metadata, unless a real file called "meta" exists there
+    var p = rest
+    if p.endsWith("/meta") or p == "meta":
+      let base = p[0 ..< max(0, p.len - 5)]
+      authenticate(r)
+      var full = ""
+      try: full = cleanPath(p) except ValueError: discard
+      if r.meth in ["GET", "PATCH"] and not app.db.getNode(r.session.user.id, full)[0] and r.query.getOrDefault("as", "") == "":
+        await handleMeta(r, base); return
+    case r.meth
+    of "GET", "HEAD": await handleGet(r, resolve(r, p, false))
+    of "PUT": await handlePut(r, resolve(r, p, true))
+    of "DELETE": await handleDelete(r, resolve(r, p, true))
+    else: raise httpErr(405, "method not allowed")
+  else: raise httpErr(404, "not found")
+
+proc handleApiMisc*(r: Request, name: string, rest: string) {.async.} =
+  case name
+  of "move": await handleMoveCopy(r, false)
+  of "copy": await handleMoveCopy(r, true)
+  of "trash": await handleTrash(r)
+  of "versions": await handleVersions(r)
+  of "search": await handleSearch(r)
+  of "share": await handleShare(r)
+  of "me": await handleMe(r)
+  of "sync": await handleSync(r, rest)
+  else: raise httpErr(404, "not found")
