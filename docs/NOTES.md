@@ -14,7 +14,7 @@ apps button (the 3×3 grid) at the top left of Open Drive; Notes opens at `/note
 - **Formatting.** Headings, bold/italic/underline/strike, bulleted/numbered lists, checklists, quotes, alignment, links.
   HTML from other devices is sanitised on load (no scripts, styles or unknown tags), on the web and on Android.
 
-## Android app: the whole suite in one APK (`android/`, APK in `releases/`)
+## Android app: the whole suite in one APK (`android/`)
 The app is **Open Drive and Open Drive Notes together**, with the same apps switcher (top left, 3×3 grid) as the web.
 - **Open Drive** is the full web interface inside the app: files, upload (including the phone's file picker), download to
   `Downloads/Open Drive`, sharing, trash, settings, administration. It only ever loads your own host, over TLS 1.3, and
