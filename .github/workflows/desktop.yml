@@ -4,6 +4,7 @@ name: Desktop apps (Windows + macOS)
 on:
   workflow_dispatch:
     inputs:
+      mac_runner: { description: 'macOS runner label (an Apple-silicon image is preferred)', default: 'macos-15', required: false }
       tag: { description: 'Release tag to attach the installers to (must already exist), or empty to only build', default: '', required: false }
   push:
     tags: ['v*']
@@ -14,8 +15,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, script: dist:win, pattern: 'desktop/dist/OpenDrive-Setup-*.exe' }
-          - { os: macos-14, script: dist:mac, pattern: 'desktop/dist/OpenDrive-*-arm64.dmg' }
-    runs-on: ${{ matrix.os }}
+          - { os: mac, script: dist:mac, pattern: 'desktop/dist/OpenDrive-*-arm64.dmg' }
+    runs-on: ${{ matrix.os == 'mac' && (github.event.inputs.mac_runner || 'macos-15') || matrix.os }}
     permissions:
       contents: write
     defaults:
