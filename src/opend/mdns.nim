@@ -1,6 +1,6 @@
 ## Minimal mDNS / DNS-SD responder advertising _opendrive._tcp.
 ## Published data is public by design: instance name, port, CA fingerprint. Nothing else.
-import std/[asyncdispatch, asyncnet, nativesockets, net, strutils, posix]
+import std/[asyncdispatch, asyncnet, nativesockets, net, strutils, posix, osproc]
 import ../odcore/[netif]
 
 const MdnsAddr = "224.0.0.251"
@@ -100,5 +100,11 @@ proc startInner(m: Mdns, currentIps: proc(): seq[string]) {.async.} =
 proc start*(m: Mdns, currentIps: proc(): seq[string]) {.async.} =
   ## Best effort. On a Mac, Bonjour (mDNSResponder) already owns port 5353 and may refuse a second listener;
   ## the drive is still reachable at <host>.local (published by macOS itself) or by IP, so a failure here is not fatal.
+  when defined(macosx):
+    # macOS already runs Bonjour: ask it to publish the service (it dies with us, so there are never stale entries).
+    try:
+      discard startProcess("/usr/bin/dns-sd", args = @["-R", m.instance, "_opendrive._tcp", "local", $m.port, "name=" & m.instance, "port=" & $m.port, "fp=" & m.fp], options = {poParentStreams})
+      return
+    except CatchableError as e: stderr.writeLine "mdns: Bonjour registration failed (" & e.msg.splitLines()[0] & "), trying our own announcer"
   try: await startInner(m, currentIps)
   except CatchableError as e: stderr.writeLine "mdns: service announcement disabled (" & e.msg.splitLines()[0] & ")"

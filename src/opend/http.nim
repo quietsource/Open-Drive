@@ -317,13 +317,9 @@ proc serveConn(l: Listener, client: AsyncSocket, handler: Handler, onRequest: pr
   conn.lastActive = nowSecMono(); conn.idleLimit = 30
   liveConns.incl conn
   try:
-    var tlsOn = l.ctx != nil
-    if tlsOn:
-      # Someone typed http://host:7778 (Safari does this for bare IP:port addresses). A TLS record starts with
-      # 0x16; anything else is plain HTTP, which gets a redirect to https instead of a dropped connection.
-      let first = await client.recv(1, {SocketFlag.Peek, SocketFlag.SafeDisconn})
-      if first.len == 0: return
-      if first[0] != '\x16': tlsOn = false
+    # NOTE: no pre-handshake peeking at the socket. An earlier attempt to detect plain HTTP on the TLS port consumed
+    # the first bytes on macOS and left every TLS handshake hanging.
+    let tlsOn = l.ctx != nil
     if tlsOn: l.ctx.wrapConnectedSocket(client, handshakeAsServer)
     var first = true
     while true:

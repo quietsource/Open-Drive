@@ -10,7 +10,7 @@ function find(timeoutMs = 4000, wantFp = null) {
     const t = setTimeout(() => done(null), timeoutMs);
     const check = () => {
       if (!state.srv || !state.txt) return;
-      const host = state.srv.data.target, ip = state.a[host];
+      const host = String(state.srv.data.target).toLowerCase(), ip = state.a[host];
       if (!ip) return;
       const kv = {};
       for (const b of state.txt.data) { const s = b.toString(); const i = s.indexOf('='); if (i > 0) kv[s.slice(0, i)] = s.slice(i + 1); }
@@ -22,7 +22,7 @@ function find(timeoutMs = 4000, wantFp = null) {
       for (const a of [...r.answers, ...r.additionals]) {
         if (a.type === 'SRV' && a.name.endsWith(svc)) state.srv = a;
         else if (a.type === 'TXT' && a.name.endsWith(svc)) state.txt = a;
-        else if (a.type === 'A') state.a[a.name] = a.data;
+        else if (a.type === 'A') state.a[String(a.name).toLowerCase()] = a.data;
       }
       check();
     });
