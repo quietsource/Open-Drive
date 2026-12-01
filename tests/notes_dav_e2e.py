@@ -46,6 +46,11 @@ def main():
         s, r, b = dav("GET", "/Notes/aaaa1111.odnote"); winner = json.loads(b)["html"]
         check("the host kept both versions (one live, one conflict copy)", {loser, winner} == {"<p>web edit</p>", "<p>phone edit</p>"}, f"{loser} / {winner}")
         s, b = listing(); check("conflict copy is not listed as a note", list(revs(b)) == ["aaaa1111"], str(revs(b)))
+        print("== drive size (what Explorer / Finder show)")
+        s, r, b = dav("PROPFIND", "/", Depth="0")
+        av = re.search(rb"<D:quota-available-bytes>(\d+)</D:quota-available-bytes>", b); us = re.search(rb"<D:quota-used-bytes>(\d+)</D:quota-used-bytes>", b)
+        st = os.statvfs(TMP); real = st.f_bavail * st.f_frsize
+        check("root reports the library disk's free space (RFC 4331)", bool(av and us) and abs(int(av.group(1)) - real) < 2 << 30, str(b[:300]))
         print("== delete")
         s, r, _ = dav("DELETE", "/Notes/aaaa1111.odnote"); check("phone delete", s in (200, 204))
         s, b = listing(); check("gone from the listing", revs(b) == {})

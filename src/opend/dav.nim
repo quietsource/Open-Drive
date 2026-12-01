@@ -1,6 +1,6 @@
 ## WebDAV (class 1+2 subset) so any OS can map the drive without the native client.
 ## Auth: HTTP Basic with email + app password (or account password when 2FA is off).
-import std/[asyncdispatch, asyncnet, strutils, uri, times, json, tables]
+import std/[asyncdispatch, asyncnet, strutils, uri, times, json, tables, posix]
 import ../odcore/[sqlite, util, tree, identity, ffi]
 import http, state, auth, files
 
@@ -14,11 +14,21 @@ proc href(path: string, isDir: bool): string =
 proc httpDate(ns: int64): string =
   fromUnix(ns div 1_000_000_000).utc().format("ddd, dd MMM yyyy HH:mm:ss 'GMT'")
 
-proc entry(n: Node): string =
+proc volumeQuota(root: string): string =
+  ## RFC 4331 quota properties of the disk the library lives on. Windows Explorer and Finder read these to show the drive's
+  ## size and free space (without them Windows shows an unrelated local disk).
+  var v: Statvfs
+  if root.len == 0 or statvfs(root.cstring, v) != 0: return ""
+  let frs = if v.f_frsize.int64 > 0: v.f_frsize.int64 else: v.f_bsize.int64
+  let avail = v.f_bavail.int64 * frs
+  let used = max(0'i64, (v.f_blocks.int64 - v.f_bfree.int64) * frs)
+  "<D:quota-available-bytes>" & $avail & "</D:quota-available-bytes><D:quota-used-bytes>" & $used & "</D:quota-used-bytes>"
+
+proc entry(n: Node, quota = ""): string =
   let dir = n.kind == "dir"
   result = "<D:response><D:href>" & xmlEsc(href(n.path, dir)) & "</D:href><D:propstat><D:prop>" &
     "<D:displayname>" & xmlEsc(n.name) & "</D:displayname>" &
-    (if dir: "<D:resourcetype><D:collection/></D:resourcetype>" else: "<D:resourcetype/>") &
+    (if dir: "<D:resourcetype><D:collection/></D:resourcetype>" & quota else: "<D:resourcetype/>") &
     "<D:getlastmodified>" & httpDate(n.mtime) & "</D:getlastmodified>" &
     "<D:creationdate>" & fromUnix(max(n.birthtime, n.mtime) div 1_000_000_000).utc().format("yyyy-MM-dd'T'HH:mm:ss'Z'") & "</D:creationdate>"
   if not dir:
@@ -89,7 +99,9 @@ proc handleDav*(r: Request) {.async.} =
       for c in app.db.listDir(acc.owner, acc.path):
         nodes.add c
     var body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
-    for n in nodes: body.add entry(n)
+    var quota = ""
+    try: quota = volumeQuota(liveRoot(app.db, acc.owner)) except CatchableError: discard
+    for n in nodes: body.add entry(n, quota)
     body.add "</D:multistatus>"
     await r.respond(207, body, "application/xml; charset=utf-8")
   of "PROPPATCH":
