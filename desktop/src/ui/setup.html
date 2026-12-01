@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to Open Drive</title>
+<style>
+:root{--p:#6750a4;--on-p:#fff;--pc:#eaddff;--s:#fef7ff;--sc:#f3edf7;--sch:#ece6f0;--t:#1d1b20;--tv:#49454f;--o:#79747e;--e:#b3261e}
+@media (prefers-color-scheme: dark){:root{--p:#d0bcff;--on-p:#381e72;--pc:#4f378b;--s:#141218;--sc:#211f26;--sch:#2b2930;--t:#e6e0e9;--tv:#cac4d0;--o:#938f99;--e:#f2b8b5}}
+*{box-sizing:border-box}body{margin:0;font:14px/20px "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--s);color:var(--t)}
+main{padding:28px 32px}h1{font:400 26px/32px inherit;margin:12px 0 4px}p{color:var(--tv);margin:4px 0 16px}
+.logo{width:56px;height:56px;border-radius:16px;background:var(--p);display:grid;place-items:center}
+label{display:block;margin:14px 0 4px;font-weight:500}input{width:100%;height:48px;border:1px solid var(--o);border-radius:12px;background:transparent;color:inherit;font:16px inherit;padding:0 14px}
+input:focus{outline:2px solid var(--p);border-color:transparent}
+button{height:40px;border:0;border-radius:999px;padding:0 24px;font:500 14px inherit;cursor:pointer}
+.fill{background:var(--p);color:var(--on-p)}.out{background:transparent;color:var(--p);border:1px solid var(--o)}.txt{background:transparent;color:var(--p)}
+button:disabled{opacity:.4;cursor:default}.row{display:flex;gap:12px;margin-top:20px;flex-wrap:wrap}
+#msg{min-height:20px;margin-top:12px;color:var(--tv)}#msg.err{color:var(--e)}
+.fp{font:13px ui-monospace,Menlo,Consolas,monospace;background:var(--sch);border-radius:12px;padding:14px;word-break:break-all;margin:12px 0}
+.hide{display:none}small{color:var(--tv)}
+</style></head><body><main>
+<div class="logo"><svg width="36" height="36" viewBox="0 0 96 96"><path fill="#eaddff" d="M26 62a14 14 0 0 1 3-27 20 20 0 0 1 38 4 12 12 0 0 1-1 23z"/><path d="M48 40v22m-8-8 8 8 8-8" stroke="#6750a4" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<section id="s1">
+<h1>Connect to your Open Drive</h1>
+<p>Open Drive will create a drive on this computer that is your Open Drive. Everything stays on your home network.</p>
+<label for="addr">Host address</label><input id="addr" placeholder="192.168.1.132:7778" autocomplete="off" spellcheck="false">
+<div class="row" style="margin-top:8px"><button class="out" id="find">Find my host automatically</button></div>
+<label for="email">Email</label><input id="email" type="email" autocomplete="off">
+<label for="secret">App password</label><input id="secret" type="password" autocomplete="off">
+<small>In Open Drive on the web, open Settings and create an app password for this computer.</small>
+<div id="msg"></div>
+<div class="row"><button class="fill" id="go">Continue</button></div>
+</section>
+<section id="s2" class="hide">
+<h1>Trust this host?</h1>
+<p>This is the fingerprint of the certificate your host presented. Check that it starts the same way as the one Open Drive shows on the host (the pairing page).</p>
+<div class="fp" id="fp"></div>
+<div id="msg2"></div>
+<div class="row"><button class="fill" id="trust">Trust and connect</button><button class="txt" id="back">Back</button></div>
+</section>
+<script src="setup.js"></script></main></body></html>

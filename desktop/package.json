@@ -1,0 +1,34 @@
+{
+  "name": "open-drive-desktop",
+  "productName": "Open Drive",
+  "version": "1.0.0",
+  "description": "Open Drive for Windows and macOS: your files as a real drive, plus the full Open Drive interface.",
+  "main": "src/main.js",
+  "author": "Open Drive",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/proxy.test.js",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac dmg --arm64"
+  },
+  "dependencies": {
+    "multicast-dns": "7.2.5"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "app.opendrive.desktop",
+    "productName": "Open Drive",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "artifactName": "OpenDrive-${version}-${os}-${arch}.${ext}",
+    "win": { "icon": "build/icon.png", "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false, "runAfterFinish": true, "artifactName": "OpenDrive-Setup-${version}.${ext}" },
+    "mac": { "icon": "build/icon.png", "category": "public.app-category.productivity", "target": [{ "target": "dmg", "arch": ["arm64"] }], "identity": null, "hardenedRuntime": false, "extendInfo": { "LSUIElement": false } },
+    "dmg": { "artifactName": "OpenDrive-${version}-arm64.${ext}", "title": "Open Drive ${version}" }
+  }
+}

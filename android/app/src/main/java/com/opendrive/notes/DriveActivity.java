@@ -45,7 +45,7 @@ public final class DriveActivity extends AppCompatActivity {
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
-        s.setMediaPlaybackRequiresUserGesture(true); s.setUserAgentString(s.getUserAgentString() + " OpenDriveAndroid/1.1"); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setMediaPlaybackRequiresUserGesture(true); s.setUserAgentString(s.getUserAgentString() + " OpenDriveAndroid/1.0"); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface public void openNotes() { runOnUiThread(() -> { App.prefs.product("notes"); startActivity(new Intent(DriveActivity.this, NotesActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); }); }

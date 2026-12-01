@@ -35,7 +35,7 @@ Native Java, Material 3 with Material You colours, minSdk 29 (Android 10: TLS 1.
   can be revoked there at any time.
 
 ### Install
-1. Copy `releases/OpenDriveSuite-1.1.0.apk` to the phone (or build it, below) and open it; allow "install unknown apps" for
+1. Copy the `OpenDrive-Android-1.0.0.apk` from the [Releases page](https://github.com/quietsource/open-drive/releases) to the phone (or build it, below) and open it; allow "install unknown apps" for
    the app you opened it from. The APK is signed with a debug key, which is fine for sideloading your own build.
 2. In Open Drive on your computer: Settings → create an app password.
 3. Open the app → **Find my host on this network** → email + app password → check the fingerprint → **Trust and connect**.
