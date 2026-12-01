@@ -14,7 +14,16 @@ apps button (the 3×3 grid) at the top left of Open Drive; Notes opens at `/note
 - **Formatting.** Headings, bold/italic/underline/strike, bulleted/numbered lists, checklists, quotes, alignment, links.
   HTML from other devices is sanitised on load (no scripts, styles or unknown tags), on the web and on Android.
 
-## Android app (`android/`, APK in `releases/`)
+## Android app: the whole suite in one APK (`android/`, APK in `releases/`)
+The app is **Open Drive and Open Drive Notes together**, with the same apps switcher (top left, 3×3 grid) as the web.
+- **Open Drive** is the full web interface inside the app: files, upload (including the phone's file picker), download to
+  `Downloads/Open Drive`, sharing, trash, settings, administration. It only ever loads your own host, over TLS 1.3, and
+  accepts only a certificate issued by the host CA you confirmed at setup. You sign in once with your normal Open Drive
+  password (and 2FA code if enabled); the session is kept. If the host is out of reach it says so and offers Notes.
+- **Open Drive Notes** is native and offline-first (below). Choosing Notes in the web switcher inside the app opens this
+  native screen instead of the web version.
+
+Native Notes details:
 Native Java, Material 3 with Material You colours, minSdk 29 (Android 10: TLS 1.3).
 - Notes are stored on the phone and work with no network.
 - **Automatic LAN-only sync.** The app syncs when Wi-Fi/Ethernet connects, shortly after each edit, every few seconds
@@ -26,11 +35,11 @@ Native Java, Material 3 with Material You colours, minSdk 29 (Android 10: TLS 1.
   can be revoked there at any time.
 
 ### Install
-1. Copy `releases/OpenDriveNotes-1.0.0.apk` to the phone (or build it, below) and open it; allow "install unknown apps" for
+1. Copy `releases/OpenDriveSuite-1.1.0.apk` to the phone (or build it, below) and open it; allow "install unknown apps" for
    the app you opened it from. The APK is signed with a debug key, which is fine for sideloading your own build.
 2. In Open Drive on your computer: Settings → create an app password.
-3. Open Open Drive Notes → tap the sync line (or ⋮ → Sync settings) → **Find my host on this network** → email + app
-   password → check the fingerprint → **Trust and connect**.
+3. Open the app → **Find my host on this network** → email + app password → check the fingerprint → **Trust and connect**.
+   The app password powers Notes sync; for the Open Drive side you then sign in with your normal password.
 
 ### Build
 `make apk` (needs the Android SDK, `ANDROID_HOME`, JDK 17), or run the *Android Notes APK* GitHub workflow.
@@ -40,3 +49,5 @@ Native Java, Material 3 with Material You colours, minSdk 29 (Android 10: TLS 1.
 PUT with base revision, conflicts, delete) against a real host; `tests/ui_notes.mjs` drives the web product in a browser.
 The Android UI itself is not covered by automated tests here: it compiles and its protocol is tested, but it has not been
 run on a device or emulator.
+
+The Drive side of the Android app is the web interface in a WebView; it is covered by the web tests (including the Notes hand-over in `tests/ui_notes.mjs`) but, like the rest of the app, has not been run on a real device.

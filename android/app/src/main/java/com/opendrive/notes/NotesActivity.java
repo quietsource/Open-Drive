@@ -22,7 +22,7 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.List;
 
-public final class MainActivity extends AppCompatActivity {
+public final class NotesActivity extends AppCompatActivity {
     private RecyclerView grid; private TextView status, empty; private String query = "";
     private final Runnable refresh = this::render;
     private final Adapter adapter = new Adapter();
@@ -32,7 +32,8 @@ public final class MainActivity extends AppCompatActivity {
         FrameLayout root = new FrameLayout(this);
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
 
-        MaterialToolbar bar = new MaterialToolbar(this); bar.setTitle("Open Drive Notes");
+        MaterialToolbar bar = new MaterialToolbar(this); bar.setTitle("Open Drive Notes"); bar.setNavigationIcon(R.drawable.ic_apps); bar.setNavigationContentDescription("Open Drive apps"); bar.setNavigationOnClickListener(v -> AppSwitcher.show(this, "notes"));
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) { public void handleOnBackPressed() { moveTaskToBack(true); } });
         bar.getMenu().add(0, 1, 0, "Sync now").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         bar.getMenu().add(0, 2, 1, "Sync settings").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         bar.setOnMenuItemClickListener(m -> { if (m.getItemId() == 1) App.sync.request(0); else startActivity(new Intent(this, SetupActivity.class)); return true; });
@@ -72,7 +73,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     @Override protected void onStart() {
-        super.onStart();
+        super.onStart(); App.prefs.product("notes");
         App.store.listen(refresh); App.sync.listen(refresh); App.sync.setForeground(true);
         if (!App.prefs.configured() && App.prefs.addr().isEmpty() && App.store.list("").isEmpty()) { /* first run: offer sync setup, but notes work without it */ }
         render();
@@ -119,7 +120,7 @@ public final class MainActivity extends AppCompatActivity {
             title.setText((n.pinned ? "📌 " : "") + n.displayTitle()); title.setVisibility(View.VISIBLE);
             body.setText(n.text); body.setVisibility(n.text.isEmpty() ? View.GONE : View.VISIBLE);
             date.setText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(n.updated)) + (App.store.isDirty(n.id) ? " · not synced yet" : ""));
-            c.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, EditorActivity.class).putExtra("id", n.id)));
+            c.setOnClickListener(v -> startActivity(new Intent(NotesActivity.this, EditorActivity.class).putExtra("id", n.id)));
         }
     }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }

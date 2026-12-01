@@ -15,6 +15,8 @@ const auth = useAuth(); const ui = useUi(); const route = useRoute(); const rout
 const notes = useNotes()
 const notesMode = computed(() => route.meta.product === 'notes')
 const apps = ref(false)
+// inside the Android app, Notes is the app's own offline-first screen: hand over to it instead of opening the web version
+function openNotes(e) { apps.value = false; if (window.OpenDriveApp) { e.preventDefault(); window.OpenDriveApp.openNotes() } }
 const q = ref(route.query.q || ''); const menu = ref(false)
 const isActive = (match) => match === 'notes' ? route.meta.product === 'notes' : (route.name === 'files' && route.query.audit ? match === 'audit' : route.name === match)   // browsing someone's files belongs to "Everyone's files"
 const nav = computed(() => notesMode.value ? [
@@ -59,7 +61,7 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
         <button class="icon-btn" :class="{ on: apps }" :aria-label="t('apps.title')" aria-haspopup="menu" :aria-expanded="apps" @click="apps = !apps"><Icon name="material-symbols:apps" /></button>
         <div v-if="apps" class="pop apps" role="menu" @keydown.esc="apps = false">
           <router-link to="/files" class="app" role="menuitem" :class="{ cur: !notesMode }" @click="apps = false"><img src="/icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.drive') }}</b><span class="muted">{{ t('apps.drive.d') }}</span></router-link>
-          <router-link to="/notes" class="app" role="menuitem" :class="{ cur: notesMode }" @click="apps = false"><img src="/notes-icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.notes') }}</b><span class="muted">{{ t('apps.notes.d') }}</span></router-link>
+          <router-link to="/notes" class="app" role="menuitem" :class="{ cur: notesMode }" @click.capture="openNotes"><img src="/notes-icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.notes') }}</b><span class="muted">{{ t('apps.notes.d') }}</span></router-link>
         </div>
         <div v-if="apps" class="away" @click="apps = false" />
       </div>

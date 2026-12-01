@@ -1,5 +1,6 @@
 package com.opendrive.notes;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -24,7 +25,7 @@ public final class SetupActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        MaterialToolbar bar = new MaterialToolbar(this); bar.setTitle("Connect to Open Drive"); bar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material); bar.setNavigationOnClickListener(v -> finish());
+        MaterialToolbar bar = new MaterialToolbar(this); bar.setTitle("Connect to your Open Drive"); bar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material); bar.setNavigationOnClickListener(v -> finish());
         col.addView(bar);
         LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(20), dp(8), dp(20), dp(20));
         TextView intro = new TextView(this); intro.setTextSize(14);
@@ -96,7 +97,7 @@ public final class SetupActivity extends AppCompatActivity {
             try {
                 new Dav(Net.pinned(ca), address, em, pw).check();
                 App.prefs.set(address, em, pw, ca, fp, name);
-                runOnUiThread(() -> { App.sync.request(0); finish(); });
+                runOnUiThread(() -> { App.sync.request(0); startActivity(new Intent(this, HomeActivity.class)); finish(); });
             } catch (Dav.AuthError e) { runOnUiThread(() -> { go.setEnabled(true); msg.setText("Wrong email or app password. Create an app password in Open Drive > Settings."); });
             } catch (Exception e) { runOnUiThread(() -> { go.setEnabled(true); msg.setText("Could not sign in: " + e.getMessage()); }); }
         }).start();

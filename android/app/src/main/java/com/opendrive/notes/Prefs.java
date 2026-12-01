@@ -17,7 +17,9 @@ public final class Prefs {
         p.edit().putString("addr", addr).putString("email", email).putString("secret", secret).putString("ca", ca).putString("fp", fp).putString("name", name).apply();
     }
     public void setAddr(String a) { p.edit().putString("addr", a).apply(); }
-    public void clear() { p.edit().clear().apply(); }
+    public String product() { return p.getString("product", "drive"); }
+    public void product(String v) { p.edit().putString("product", v).apply(); }
+    public void clear() { String pr = product(); p.edit().clear().putString("product", pr).apply(); }
     public long lastSync() { return p.getLong("last", 0); }
     public void lastSync(long t) { p.edit().putLong("last", t).apply(); }
 }

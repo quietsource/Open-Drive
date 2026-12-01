@@ -47,7 +47,7 @@ test-notes: all
 	python3 tests/notes_dav_e2e.py             # what the Android Notes app does over WebDAV: listing, revisions, conflicts, delete
 	node tests/ui_notes.mjs                    # web Notes in a browser: product switcher, editor, autosave, live update, conflicts
 apk:
-	cd android && ./gradlew --no-daemon assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk ../releases/OpenDriveNotes-1.0.0.apk   # needs the Android SDK (ANDROID_HOME)
+	cd android && ./gradlew --no-daemon assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk ../releases/OpenDriveSuite-1.1.0.apk   # needs the Android SDK (ANDROID_HOME)
 test-ui: all
 	@echo "start a daemon, then: node tests/ui.mjs <invite-code>   (see docs/TESTING.md)"
 test-library: all

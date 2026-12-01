@@ -9,14 +9,16 @@
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Open Drive Notes"
+        android:label="Open Drive"
         android:networkSecurityConfig="@xml/network_security"
         android:supportsRtl="true"
         android:theme="@style/Theme.Notes">
-        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustPan">
+        <activity android:name=".HomeActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:noHistory="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
-        <activity android:name=".EditorActivity" android:windowSoftInputMode="adjustResize" android:parentActivityName=".MainActivity" />
+        <activity android:name=".DriveActivity" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".NotesActivity" android:launchMode="singleTask" android:windowSoftInputMode="adjustPan" />
+        <activity android:name=".EditorActivity" android:windowSoftInputMode="adjustResize" android:parentActivityName=".NotesActivity" />
         <activity android:name=".SetupActivity" android:windowSoftInputMode="adjustResize" />
         <service android:name=".SyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
