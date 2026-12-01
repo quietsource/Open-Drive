@@ -1,6 +1,6 @@
 // Installable shell + offline read of cached metadata. Never caches file bodies or auth responses.
 const SHELL = 'od-shell-v1', META = 'od-meta-v1'
-self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest']))) })
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/icon.svg', '/notes-icon.svg', '/manifest.webmanifest']))) })
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 self.addEventListener('fetch', (e) => {
   const r = e.request

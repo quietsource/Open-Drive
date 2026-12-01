@@ -13,7 +13,7 @@ endif
 NIMFLAGS += --passC:-I$(OSSL)/include --passC:-I$(PFX)/include --passL:-L$(OSSL)/lib --passL:-L$(PFX)/lib --passL:-Wl,-rpath,$(OSSL)/lib --passL:-Wl,-rpath,$(PFX)/lib
 endif
 
-.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-audit test-stress test-ui bench ci clean install pkg-macos
+.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-audit test-stress test-notes apk test-ui bench ci clean install pkg-macos
 all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)
 
 web:
@@ -43,6 +43,11 @@ test-client: all
 	python3 tests/client_e2e.py                # odmount: pairing, mirror, delta, live watch, conflicts, FUSE mount (needs /dev/fuse)
 test-stress: all
 	python3 tests/stress_e2e.py                # parallel uploads while other devices connect; early-rejected uploads still get their answer
+test-notes: all
+	python3 tests/notes_dav_e2e.py             # what the Android Notes app does over WebDAV: listing, revisions, conflicts, delete
+	node tests/ui_notes.mjs                    # web Notes in a browser: product switcher, editor, autosave, live update, conflicts
+apk:
+	cd android && ./gradlew --no-daemon assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk ../releases/OpenDriveNotes-1.0.0.apk   # needs the Android SDK (ANDROID_HOME)
 test-ui: all
 	@echo "start a daemon, then: node tests/ui.mjs <invite-code>   (see docs/TESTING.md)"
 test-library: all
@@ -53,7 +58,7 @@ test-setup: all
 	python3 tests/setup_e2e.py                 # zero-config first run + setup code + opt-in LAN admin
 test-policy: all
 	python3 tests/policy_e2e.py                # SMTP invites (fake server) + require_totp enforcement
-test: test-server test-client test-policy test-setup test-library test-audit test-stress
+test: test-server test-client test-policy test-setup test-library test-audit test-stress test-notes
 ci: test
 bench: all
 	python3 tests/bench.py

@@ -4,3 +4,8 @@ web/node_modules/
 web/dist/
 *.o
 tests/shots/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
