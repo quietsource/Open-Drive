@@ -1,5 +1,5 @@
 ## File API, chunked sync endpoints (ODS/1), sharing, trash, versions, search.
-import std/[asyncdispatch, asyncnet, json, strutils, tables, os, sets]
+import std/[asyncdispatch, asyncnet, json, strutils, tables, os, sets, posix]
 
 template guardTree(body: untyped) =
   try: body
@@ -9,6 +9,13 @@ import ../odcore/[sqlite, identity, util, ffi, tree, chunker, gc, localfs, stagi
 import http, state, auth
 
 type Access* = tuple[owner: int64, path: string]
+
+proc volumeSpace*(root: string): tuple[ok: bool, avail, used: int64] =
+  ## free and used bytes of the disk the library lives on
+  var v: Statvfs
+  if root.len == 0 or statvfs(root.cstring, v) != 0: return (false, 0'i64, 0'i64)
+  let frs = if v.f_frsize.int64 > 0: v.f_frsize.int64 else: v.f_bsize.int64
+  (true, v.f_bavail.int64 * frs, max(0'i64, (v.f_blocks.int64 - v.f_bfree.int64) * frs))
 
 proc nsFromMs(ms: int64): int64 = ms * 1_000_000
 
@@ -390,6 +397,10 @@ proc handleMe(r: Request) {.async.} =
   let u = app.db.userById(me.id)[1]
   let usage = app.db.one("SELECT COUNT(*), COALESCE(SUM(size),0) FROM nodes WHERE owner=? AND kind='file' AND deleted=0", pi me.id)
   var j = %*{"user": userJson(u), "usage": {"files": parseInt(usage[0]), "bytes": parseBiggestInt(usage[1])}, "adminCanBrowse": adminBrowseOn()}
+  try:
+    let sp = volumeSpace(libRoot(app.db, me.id))     # for "used / available" in the sidebar
+    if sp.ok and libOnline(app.db, me.id): j["usage"]["free"] = %sp.avail
+  except CatchableError: discard
   if me.role in ["owner", "admin"]:      # where the files live on the host is only shown to administrators
     j["library"] = %*{"path": libRoot(app.db, me.id), "online": libOnline(app.db, me.id), "custom": app.db.scalarInt("SELECT root!='' FROM users WHERE id=?", pi me.id) == 1}
   await r.respondJson(200, $j)

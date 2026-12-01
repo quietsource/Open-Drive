@@ -1,6 +1,6 @@
 ## WebDAV (class 1+2 subset) so any OS can map the drive without the native client.
 ## Auth: HTTP Basic with email + app password (or account password when 2FA is off).
-import std/[asyncdispatch, asyncnet, strutils, uri, times, json, tables, posix]
+import std/[asyncdispatch, asyncnet, strutils, uri, times, json, tables]
 import ../odcore/[sqlite, util, tree, identity, ffi]
 import http, state, auth, files
 
@@ -17,12 +17,9 @@ proc httpDate(ns: int64): string =
 proc volumeQuota(root: string): string =
   ## RFC 4331 quota properties of the disk the library lives on. Windows Explorer and Finder read these to show the drive's
   ## size and free space (without them Windows shows an unrelated local disk).
-  var v: Statvfs
-  if root.len == 0 or statvfs(root.cstring, v) != 0: return ""
-  let frs = if v.f_frsize.int64 > 0: v.f_frsize.int64 else: v.f_bsize.int64
-  let avail = v.f_bavail.int64 * frs
-  let used = max(0'i64, (v.f_blocks.int64 - v.f_bfree.int64) * frs)
-  "<D:quota-available-bytes>" & $avail & "</D:quota-available-bytes><D:quota-used-bytes>" & $used & "</D:quota-used-bytes>"
+  let sp = volumeSpace(root)
+  if not sp.ok: return ""
+  "<D:quota-available-bytes>" & $sp.avail & "</D:quota-available-bytes><D:quota-used-bytes>" & $sp.used & "</D:quota-used-bytes>"
 
 proc entry(n: Node, quota = ""): string =
   let dir = n.kind == "dir"

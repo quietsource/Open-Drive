@@ -50,9 +50,9 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
         <Icon :name="n.icon" /><span>{{ n.label }}</span>
       </router-link>
       <div class="grow" />
-      <div v-if="auth.usage" class="usage muted">
+      <div v-if="auth.usage" class="usage muted" :title="auth.usage.free != null ? t('settings.usage.tip') : undefined">
         <Icon name="material-symbols:cloud" :size="18" />
-        <span>{{ t('settings.usage.v', { files: auth.usage.files, size: bytes(auth.usage.bytes) }) }}</span>
+        <span>{{ auth.usage.free != null ? t('settings.usage.of', { files: auth.usage.files, size: bytes(auth.usage.bytes), total: bytes(auth.usage.bytes + auth.usage.free) }) : t('settings.usage.v', { files: auth.usage.files, size: bytes(auth.usage.bytes) }) }}</span>
       </div>
     </nav>
     <header class="bar">

@@ -53,7 +53,7 @@ export default {
   'settings.devices': 'Add a device', 'settings.devices.hint': 'Pair a computer to mount this drive. Scan the code or type it into Open Drive Mount. It works once and expires in 10 minutes.',
   'settings.devices.make': 'Create pairing code', 'settings.dav': 'Network drive (WebDAV)', 'settings.dav.hint': 'Map {url} as a network drive in your OS. Use your email and an app password.',
   'settings.dav.make': 'Create app password', 'settings.dav.once': 'Shown once — copy it now:', 'settings.tree': 'File tree', 'settings.caseSensitive': 'Case-sensitive file names',
-  'settings.usage': 'Storage used', 'settings.usage.v': '{files, plural, one {# file} other {# files}} · {size}',
+  'settings.usage': 'Storage used', 'settings.usage.v': '{files, plural, one {# file} other {# files}} · {size}', 'settings.usage.of': '{files, plural, one {# file} other {# files}} · {size} / {total}', 'settings.usage.tip': 'Used by your files / space you can use (what you use plus what is free on the disk)',
   'admin.title': 'Administration', 'admin.users': 'People', 'admin.devices': 'Devices', 'admin.status': 'Host', 'admin.audit': 'Audit log', 'admin.addEmail': 'Add email', 'admin.role': 'Role',
   'admin.invite.created': 'Invite for {email}', 'admin.invite.hint': 'Give this one-time code to the user. It expires in {min} minutes.', 'admin.reinvite': 'New invite', 'admin.disable': 'Disable', 'admin.enable': 'Enable',
   'admin.remove': 'Remove', 'admin.pair': 'Pair device', 'admin.gc': 'Reclaim storage', 'admin.fingerprint': 'CA fingerprint (SHA-256)', 'admin.only': 'The admin panel is only available on the host itself (https://localhost).',

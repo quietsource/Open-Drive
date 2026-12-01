@@ -22,6 +22,7 @@ try {
   await page.fill('input[type=email]', 'owner@example.com'); await page.fill('input[type=password]', 'correct horse battery'); await page.fill('input.mono', code)
   await page.screenshot({ path: root + 'tests/shots/11-setup.png' })
   await page.click('button[type=submit]'); await page.waitForURL(/\/files/); check('owner created, signed in, in the file browser', true)
+  const side = await page.textContent('.usage'); check('sidebar shows used / available space', /\/ \d/.test(side), side)
   console.log('== upload / download with no client software')
   fs.writeFileSync(tmp + '/photo.bin', Buffer.alloc(2_500_000, 42)); fs.writeFileSync(tmp + '/readme.txt', 'hello from a browser\n')
   await page.setInputFiles('input[type=file]:not([webkitdirectory])', [tmp + '/photo.bin', tmp + '/readme.txt'])
