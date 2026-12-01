@@ -57,7 +57,9 @@ proc handlePlain(r: Request) {.async.} =
   if host.len == 0:
     let ips = localIPv4s()
     host = if ips.len > 0: ips[0] else: "localhost"
-  await r.respond(308, "", "text/plain", [("Location", "https://" & host & ":" & $app.cfg.portTls & r.target)])
+  # plain HTTP that reached a TLS port (e.g. http://host:7778 typed in Safari) is sent to the same port over https
+  let target = if r.lport != 0 and r.lport != app.cfg.portHttp: r.lport else: app.cfg.portTls
+  await r.respond(308, "", "text/plain", [("Location", "https://" & host & ":" & $target & r.target)])
 
 proc handleWs(r: Request) {.async.} =
   authenticate(r)

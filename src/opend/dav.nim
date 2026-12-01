@@ -46,7 +46,12 @@ proc handleDav*(r: Request) {.async.} =
   try: authenticate(r, allowBasic = true)
   except HttpError as e:
     if e.status == 401:
-      await r.respond(401, "authentication required", "text/plain", [("WWW-Authenticate", "Basic realm=\"Open Drive\", charset=\"UTF-8\"")])
+      # diagnostics for picky clients (Windows' WebDAV mini-redirector): what did it try, and with which scheme?
+      let scheme = if r.header("authorization").len > 0: r.header("authorization").split(' ')[0] else: "none"
+      if not rateLimited("dav401:" & clientIp(r), 40, 60):
+        audit("dav.challenge", "", clientIp(r), r.meth & " " & r.path & " auth=" & scheme & " ua=" & r.header("user-agent"))
+      # plain `Basic realm` only: the optional charset parameter is legal but some Windows clients choke on it
+      await r.respond(401, "authentication required", "text/plain", [("WWW-Authenticate", "Basic realm=\"Open Drive\"")])
       return
     raise
   let me = r.session.user

@@ -27,6 +27,7 @@ type
     responded*: bool
     headReq: bool
     admin*: bool                 # arrived on the loopback admin listener
+    lport*: int                  # port of the listener that accepted the connection
     plain*: bool                 # arrived on the plaintext redirect listener
     deviceId*, userIdFromCert*: int64
     authed*: bool
@@ -107,9 +108,17 @@ proc fill(c: Conn, idleSec: int): Future[bool] {.async.} =
   true
 
 proc sweep() {.async.} =
+  var last = nowSecMono()
   while true:
     await sleepAsync(5000)
     let n = nowSecMono()
+    if n - last > 8:
+      # The loop itself was stalled (slow disk flush, heavy work). Peers did nothing wrong: give every
+      # live connection a fresh idle window instead of cutting them all off.
+      for c in liveConns: c.lastActive = n
+      last = n
+      continue
+    last = n
     var stale: seq[Conn]
     for c in liveConns:
       if not c.upgraded and n - c.lastActive > c.idleLimit: stale.add c
@@ -132,7 +141,7 @@ proc readLine(c: Conn): Future[string] {.async.} =
     if e >= 0:
       result = c.buf[c.pos ..< e]; c.pos = e + 2; return
     if c.buf.len - c.pos > 4096: raise httpErr(400, "line too long")
-    if not await c.fill(60): raise httpErr(400, "connection closed mid-body")
+    if not await c.fill(120): raise httpErr(400, "connection closed mid-body")
 
 proc parseQuery(q: string): Table[string, string] =
   for part in q.split('&'):
@@ -190,7 +199,7 @@ proc nextBodyPart*(r: Request): Future[string] {.async.} =
   let c = r.conn
   if r.bkind == bkLength:
     if c.pos >= c.buf.len:
-      if not await c.fill(60): raise httpErr(400, "client closed during upload")
+      if not await c.fill(120): raise httpErr(400, "client closed during upload")
     let n = int(min(min(r.remaining, int64(c.buf.len - c.pos)), int64(ReadChunk)))
     result = c.buf[c.pos ..< c.pos + n]
     c.pos += n
@@ -209,7 +218,7 @@ proc nextBodyPart*(r: Request): Future[string] {.async.} =
         return ""
       r.chunkLeft = sz
     if c.pos >= c.buf.len:
-      if not await c.fill(60): raise httpErr(400, "client closed during upload")
+      if not await c.fill(120): raise httpErr(400, "client closed during upload")
     let n = int(min(min(r.chunkLeft, int64(c.buf.len - c.pos)), int64(ReadChunk)))
     result = c.buf[c.pos ..< c.pos + n]
     c.pos += n
@@ -227,8 +236,8 @@ proc readBody*(r: Request, maxBytes = 1_000_000): Future[string] {.async.} =
     if total > maxBytes: raise httpErr(413, "body too large")
     result.add part
 
-proc drainBody(r: Request, limit = 4 * 1024 * 1024): Future[bool] {.async.} =
-  var n = 0
+proc drainBody(r: Request, limit = 4'i64 * 1024 * 1024): Future[bool] {.async.} =
+  var n = 0'i64
   while not r.bodyDone:
     let p = await r.nextBodyPart()
     n += p.len
@@ -305,31 +314,39 @@ proc serveConn(l: Listener, client: AsyncSocket, handler: Handler, onRequest: pr
     try: client.close() except CatchableError: discard
     return
   inc openConns
-  conn.lastActive = nowSecMono(); conn.idleLimit = 15
+  conn.lastActive = nowSecMono(); conn.idleLimit = 30
   liveConns.incl conn
   try:
-    if l.ctx != nil: l.ctx.wrapConnectedSocket(client, handshakeAsServer)
+    var tlsOn = l.ctx != nil
+    if tlsOn:
+      # Someone typed http://host:7778 (Safari does this for bare IP:port addresses). A TLS record starts with
+      # 0x16; anything else is plain HTTP, which gets a redirect to https instead of a dropped connection.
+      let first = await client.recv(1, {SocketFlag.Peek, SocketFlag.SafeDisconn})
+      if first.len == 0: return
+      if first[0] != '\x16': tlsOn = false
+    if tlsOn: l.ctx.wrapConnectedSocket(client, handshakeAsServer)
     var first = true
     while true:
       var head: string
-      try: head = await conn.readHeaderBlock(if first: 15 else: 120)
+      try: head = await conn.readHeaderBlock(if first: 30 else: 120)
       except HttpError as e:
-        let r = Request(conn: conn, keepAlive: false, plain: l.ctx == nil)
+        let r = Request(conn: conn, keepAlive: false, plain: not tlsOn)
         try: await r.respondError(e.status, e.msg) except CatchableError: discard
         break
       if head.len == 0: break
       if first:
         first = false
-        if l.ctx != nil: conn.certFp = peerCertFp(client)
+        if tlsOn: conn.certFp = peerCertFp(client)
       var req: Request
       try:
         req = parseRequest(conn, head)
       except HttpError as e:
-        let r = Request(conn: conn, keepAlive: false, plain: l.ctx == nil)
+        let r = Request(conn: conn, keepAlive: false, plain: not tlsOn)
         try: await r.respondError(e.status, e.msg) except CatchableError: discard
         break
       req.admin = l.admin
-      req.plain = l.ctx == nil
+      req.lport = l.port
+      req.plain = not tlsOn
       if l.admin:
         # DNS-rebinding defence: the loopback admin panel only answers to loopback host names
         let h = req.header("host").toLowerAscii
@@ -351,8 +368,13 @@ proc serveConn(l: Listener, client: AsyncSocket, handler: Handler, onRequest: pr
         if not req.responded: await req.respondError(500, "internal error")
         req.keepAlive = false
       if conn.upgraded: return
-      if not req.keepAlive: break
-      if not await drainBody(req): break
+      # A response was sent while the client was still uploading (rejected early, or failed part-way): read and
+      # discard the rest so the browser receives the answer. Closing with unread data makes the kernel reset the
+      # connection, and the browser then reports a useless "network error" instead of the real reason.
+      var drained = true
+      try: drained = await drainBody(req, 4 * 1024 * 1024 * 1024)
+      except CatchableError: drained = false
+      if not req.keepAlive or not drained: break
   except CatchableError as e:
     if "alert" notin e.msg and "closed" notin e.msg.toLowerAscii and "reset" notin e.msg.toLowerAscii:
       logErr(l.name & " conn: " & e.msg.splitLines()[0])

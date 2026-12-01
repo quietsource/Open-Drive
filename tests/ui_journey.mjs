@@ -31,6 +31,16 @@ try {
   const p2 = await dl.path(); check('downloaded file is byte-identical', fs.readFileSync(p2).equals(fs.readFileSync(tmp + '/photo.bin')))
   check('everything came from the host itself (no third-party requests)', [...hosts].every((h) => h === 'localhost:19778'), [...hosts].join(','))
   console.log('== second person, second device: invited by the owner, nothing installed')
+  console.log('== uploading a whole folder (400 files) keeps the page responsive')
+  fs.mkdirSync(tmp + '/bulk/sub', { recursive: true }); const bulk = []
+  for (let n = 0; n < 400; n++) { const f = tmp + '/bulk/' + (n % 2 ? 'sub/' : '') + 'f' + n + '.txt'; fs.writeFileSync(f, 'file ' + n + '\n'.repeat(n % 7)); bulk.push(f) }
+  const t0 = Date.now()
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', bulk)
+  await page.waitForSelector('text=Uploading', { timeout: 3000 }); const tShow = Date.now() - t0
+  check('upload panel appears quickly (' + tShow + ' ms)', tShow < 1500)
+  const lag = await page.evaluate(() => new Promise((r) => { let worst = 0, last = performance.now(), n = 0; const tick = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (++n < 40) setTimeout(tick, 25); else r(worst) }; tick() }))
+  check('main thread never blocked > 300 ms during the batch (' + Math.round(lag) + ' ms)', lag < 300)
+  await page.waitForSelector('text=Uploads complete', { timeout: 60000 }); check('all 400 uploaded (' + (Date.now() - t0) + ' ms)', true)
   const admin = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage()
   await admin.goto('https://localhost:19779/'); await admin.waitForURL(/\/login/)
   await admin.fill('input[type=email]', 'owner@example.com'); await admin.fill('input[type=password]', 'correct horse battery'); await admin.click('button[type=submit]'); await admin.waitForURL(/\/files/)

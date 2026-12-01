@@ -159,7 +159,7 @@ proc handleGet*(r: Request, acc: Access) {.async.} =
   await serveDisk(r, n, diskPath(root, n.path), attach)
 
 # ---- upload ---------------------------------------------------------------------------------
-proc handlePut*(r: Request, acc: Access) {.async.} =
+proc handlePutInner(r: Request, acc: Access) {.async.} =
   var kind = r.header("x-od-kind", "file")
   if kind notin ["file", "dir", "symlink"]: raise httpErr(400, "bad kind")
   if acc.path == "/": raise httpErr(400, "cannot write root")
@@ -180,12 +180,17 @@ proc handlePut*(r: Request, acc: Access) {.async.} =
     var ch = newChunker(chunkParams)
     var manifest: seq[Chunk]
     let emit = proc(c: string) = manifest.add (hash: sha256Hex(c), size: c.len)
+    var sinceYield = 0
     try:
       while true:
         let part = await r.nextBodyPart()
         if part.len == 0: break
         f.write(part); sha.update(part)
         ch.feed(part, emit)
+        sinceYield += part.len
+        if sinceYield > 4 * 1024 * 1024:      # let other connections run even when this upload never has to wait
+          sinceYield = 0
+          await sleepAsync(0)
       ch.finish(emit)
       flushFile(f)
     except IOError, OSError:
@@ -203,6 +208,14 @@ proc handlePut*(r: Request, acc: Access) {.async.} =
   except TreeError as e: raise httpErr(e.code, e.msg)
   audit("file.put", r.session.user.email, clientIp(r), acc.path & " " & cr.outcome)
   await reportCommit(r, cr)
+
+proc handlePut*(r: Request, acc: Access) {.async.} =
+  try: await handlePutInner(r, acc)
+  except HttpError as e:
+    # leave a trace of WHY an upload was refused (the browser may only show "network error")
+    if not rateLimited("putfail:" & clientIp(r), 120, 60):
+      audit("file.put.fail", (if r.authed: r.session.user.email else: ""), clientIp(r), acc.path & " -> " & $e.status & " " & e.msg)
+    raise
 
 # ---- directory listing, metadata, delete --------------------------------------------------
 proc handleTree(r: Request, rawPath: string) {.async.} =

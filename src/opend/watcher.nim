@@ -13,6 +13,7 @@ type Pending = object
   due: int64        # monotonic ms
 
 var
+  penalty = initTable[string, int64]()     # per-directory extra delay when a re-scan is expensive (big folders under heavy upload)
   dirtyDirs = initTable[string, Pending]()
   wdMap = initTable[cint, (int64, string)]()
   watchFailed = false
@@ -29,8 +30,8 @@ proc markDirty*(owner: int64, rel: string, recursive = false, delayMs = 700'i64)
   let k = $owner & ":" & rel
   if k in dirtyDirs:
     dirtyDirs[k].recursive = dirtyDirs[k].recursive or recursive
-    dirtyDirs[k].due = max(dirtyDirs[k].due, nowMs() + delayMs)
-  else: dirtyDirs[k] = Pending(owner: owner, rel: rel, recursive: recursive, due: nowMs() + delayMs)
+    dirtyDirs[k].due = max(dirtyDirs[k].due, nowMs() + max(delayMs, penalty.getOrDefault(k, 0)))
+  else: dirtyDirs[k] = Pending(owner: owner, rel: rel, recursive: recursive, due: nowMs() + max(delayMs, penalty.getOrDefault(k, 0)))
 
 proc watchTree(owner: int64, root, rel: string) =
   when defined(linux):
@@ -98,7 +99,10 @@ proc processDirty() =
     let p = dirtyDirs[k]
     dirtyDirs.del k
     try:
+      let t0 = nowMs()
       let r = reindexDir(app.db, p.owner, p.rel, p.recursive, 2000)
+      let cost = nowMs() - t0
+      if cost > 30: penalty[k] = min(15000'i64, cost * 15) else: penalty.del k
       if r.pending > 0: markDirty(p.owner, p.rel, p.recursive, 2500)     # still being written: look again shortly
     except CatchableError as e: stderr.writeLine "watcher: " & e.msg
 

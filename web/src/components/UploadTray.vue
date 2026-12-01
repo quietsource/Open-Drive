@@ -6,24 +6,29 @@ import { t } from '../lib/i18n'
 import { bytes } from '../lib/format'
 const up = useUploads(); const open = ref(true)
 const pct = computed(() => { const x = up.totals; return x.size ? Math.min(100, Math.round((x.loaded / x.size) * 100)) : 0 })
-const failed = computed(() => up.items.filter((i) => i.status === 'failed').length)
+const failed = computed(() => up.stats.failed)
+const finished = computed(() => up.stats.done + up.stats.failed)
+const more = computed(() => Math.max(0, up.stats.queued + up.stats.uploading + up.stats.failed - up.view.length))
 </script>
 <template>
-  <section v-if="up.items.length" class="tray" aria-live="polite" :aria-label="t('upload.title', { n: up.active })">
+  <section v-if="up.has" class="tray" aria-live="polite" :aria-label="t('upload.title', { n: up.active })">
     <header class="row" @click="open = !open">
       <h3 class="grow">{{ up.active ? t('upload.title', { n: up.active }) : failed ? t('upload.failed') : t('upload.done') }}</h3>
       <span class="muted">{{ pct }}%</span>
+      <button v-if="failed" class="btn sm" @click.stop="up.retryAll()">{{ t('upload.retryAll') }}</button>
+      <button v-if="finished && !up.active || failed" class="btn sm" @click.stop="up.clear()">{{ t('upload.clear') }}</button>
       <button class="icon-btn" :aria-label="open ? '−' : '+'"><Icon :name="open ? 'material-symbols:keyboard-arrow-down' : 'material-symbols:keyboard-arrow-up'" /></button>
     </header>
     <div class="prog"><i :style="{ width: pct + '%' }" /></div>
     <ul v-if="open">
-      <li v-for="i in up.items" :key="i.id" class="row">
+      <li v-for="i in up.view" :key="i.id" class="row">
         <Icon :name="i.status === 'done' ? 'material-symbols:check-circle' : i.status === 'failed' ? 'material-symbols:error' : 'material-symbols:upload'" :size="20" :class="i.status" />
         <span class="grow ellipsis" :title="i.path">{{ i.name }}</span>
         <span v-if="i.status === 'failed'" class="err-text ellipsis" :title="i.error">{{ i.error }}</span>
         <button v-if="i.status === 'failed'" class="btn sm" @click="up.retry(i)">{{ t('upload.retry') }}</button>
         <span v-else class="muted">{{ i.status === 'queued' ? t('upload.queued') : bytes(i.size) }}</span>
       </li>
+      <li v-if="more" class="muted">{{ t('upload.more', { n: more }) }}</li>
     </ul>
   </section>
 </template>

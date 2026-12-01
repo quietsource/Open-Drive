@@ -32,7 +32,7 @@ export default {
   'shares.byMe': 'Shared by me', 'shares.withMe': 'Shared with me', 'shares.none': 'Nothing shared yet', 'shares.remove': 'Stop sharing',
   'details.title': 'Details', 'details.type': 'Type', 'details.location': 'Location', 'details.size': 'Size', 'details.modified': 'Modified', 'details.chunks': 'Chunks',
   'details.versions': 'Version history', 'details.noVersions': 'No earlier versions', 'details.restoreVersion': 'Restore this version', 'details.nothing': 'Select a file to see its details',
-  'upload.title': '{n, plural, one {Uploading # file} other {Uploading # files}}', 'upload.done': 'Uploads complete', 'upload.failed': 'Failed', 'upload.queued': 'Queued', 'upload.retry': 'Retry',
+  'upload.title': '{n, plural, one {Uploading # file} other {Uploading # files}}', 'upload.done': 'Uploads complete', 'upload.failed': 'Failed', 'upload.queued': 'Queued', 'upload.retry': 'Retry', 'upload.retryAll': 'Retry all', 'upload.clear': 'Clear', 'upload.more': '+ {n} more',
   'preview.unsupported': 'No preview available for this file type.', 'preview.truncated': 'Showing the first 1 MB',
   'settings.appearance': 'Appearance', 'settings.mode': 'Theme', 'settings.mode.light': 'Light', 'settings.mode.dark': 'Dark', 'settings.mode.system': 'System',
   'settings.color': 'Color', 'settings.color.custom': 'Custom color', 'settings.wallpaper': 'Pick color from wallpaper', 'settings.language': 'Language',
