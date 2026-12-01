@@ -21,3 +21,4 @@ exports.mount = async (url) => {
   return point;
 };
 exports.unmount = async () => { if (point) { await run('/usr/sbin/diskutil', ['unmount', 'force', point]); point = ''; } };
+exports.mode = () => 'webdav';

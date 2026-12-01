@@ -9,6 +9,7 @@ const configStore = require('./config');
 const trust = require('./trust');
 const proxy = require('./proxy');
 const drive = require('./drive');
+drive.onLost = () => { driveStatus.where = ''; driveStatus.text = 'Drive disconnected'; refreshTray(); };
 const discovery = require('./discovery');
 const { checkLogin } = require('./host');
 
@@ -28,13 +29,26 @@ async function startBridge() {
   try { cfg.port = await bridge.start(want); } catch { cfg.port = await bridge.start(0); }
   store.save(cfg);
 }
+async function offerWinfsp() {
+  // Windows only: the basic WebDAV drive shows the wrong disk size and stops at 50 MB files. WinFsp + rclone fixes both.
+  if (process.platform !== 'win32' || drive.winfspInstalled() || !drive.rcloneAvailable() || cfg.winfsp === 'declined') return;
+  const r = await dialog.showMessageBox({ type: 'question', title: 'Open Drive', buttons: ['Install (recommended)', 'Not now', 'No thanks'], defaultId: 0, cancelId: 1,
+    message: 'Make your Open Drive a proper Windows drive?',
+    detail: 'This installs WinFsp (a small, widely used filesystem component). Your drive then shows its real size and free space, handles large files, and is faster. It needs one administrator approval. Without it you get a basic drive that shows the wrong size.' });
+  if (r.response === 2) { cfg.winfsp = 'declined'; store.save(cfg); return; }
+  if (r.response !== 0) return;
+  try { driveStatus.text = 'Installing WinFsp…'; refreshTray(); await drive.installWinfsp(); }
+  catch (e) { notify('Could not install WinFsp', String(e.message || e)); }
+}
 async function mountDrive() {
   if (!drive.supported || !cfg.autoMount) return;
   try {
+    await offerWinfsp();
     await startBridge();
     driveStatus.text = 'Mounting…'; refreshTray();
     const where = await drive.mount(bridge.url(), 'Open Drive');
     driveStatus.where = where; driveStatus.text = 'Connected'; refreshTray();
+    if (process.platform === 'win32' && drive.mode() === 'webdav' && drive.lastWinfspError) notify('Using the basic drive', 'The faster drive could not start: ' + drive.lastWinfspError);
     if (pending) { pending(); pending = null; }
   } catch (e) {
     driveStatus.text = 'Drive not mounted'; refreshTray();

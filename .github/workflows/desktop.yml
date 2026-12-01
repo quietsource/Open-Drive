@@ -29,6 +29,15 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - name: Fetch rclone (bundled for the Windows drive)
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force vendor/win | Out-Null
+          Invoke-WebRequest https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-windows-amd64.zip -OutFile rclone.zip
+          if ((Get-FileHash rclone.zip -Algorithm SHA256).Hash.ToLower() -ne '812bf76cc02c04cf6327f3683f3d5a88e47d36c39db84c1a745777496be7d993') { throw 'rclone checksum mismatch' }
+          Expand-Archive rclone.zip -DestinationPath rclone-x
+          Copy-Item rclone-x/rclone-v1.68.2-windows-amd64/rclone.exe vendor/win/rclone.exe
       - run: npm ci
       - run: npm run ${{ matrix.script }}
         env:

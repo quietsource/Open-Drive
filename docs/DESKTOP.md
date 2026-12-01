@@ -21,6 +21,11 @@ your drive; the host certificate must be issued by the CA you confirmed at setup
 Code layout: everything is shared except `src/drive/win.js` and `src/drive/mac.js` (the ~40 lines each that mount/unmount).
 
 ### Windows notes
+- **Two drive modes.** *Best:* WinFsp + the bundled rclone give a real Windows drive with the true size and free space of your
+  host's disk, no 50 MB file limit, and better speed. On first run the app offers to install WinFsp (downloaded from the
+  WinFsp project and checked against a pinned SHA-256; one administrator approval). *Basic:* without WinFsp, Windows' built-in
+  WebDAV mapping is used. It works, but Explorer then shows your **C: drive's** size (a limitation of Windows' WebDAV client,
+  which ignores the size the host reports); the real numbers are in the Open Drive sidebar.
 - Windows' WebDAV client is off by default and refuses files over 50 MB. On first run the app asks for **one administrator
   approval** to start the *WebClient* service and lift that limit to 4 GB. Without it, mapping or large files fail.
 - Explorer shows the label "Open Drive". Disconnect/connect from the tray menu.

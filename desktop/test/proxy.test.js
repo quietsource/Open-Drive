@@ -46,6 +46,8 @@ const direct = (method, p, body, headers = {}) => req({ host: 'localhost', port:
     r = await L('PROPFIND', '/', null, { depth: '1' }); check('root PROPFIND lists the share', r.status === 207 && r.body.includes('/OpenDrive/'));
     r = await L('PROPFIND', '/OpenDrive/', null, { depth: '1' }); check('share PROPFIND works without the OS knowing any credentials', r.status === 207, r.body.slice(0, 100));
     check('hrefs are rewritten to the local share path', r.body.includes('<D:href>/OpenDrive/') && !r.body.includes('<D:href>/dav'), r.body.slice(0, 300));
+    r = await L('PROPFIND', '/OpenDrive/', '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:quota-available-bytes/><D:quota-used-bytes/></D:prop></D:propfind>', { depth: '0' });
+    check('drive size (quota) reaches Explorer through the bridge', /quota-available-bytes>\d+</.test(r.body) && /quota-used-bytes>\d+</.test(r.body), r.body.slice(0, 200));
     r = await L('MKCOL', '/OpenDrive/Docs'); check('create folder', r.status === 201, String(r.status));
     r = await L('PUT', '/OpenDrive/Docs/hello%20world.txt', 'hello from the drive'); check('save a file (with a space in its name)', r.status === 201, String(r.status));
     r = await L('GET', '/OpenDrive/Docs/hello%20world.txt'); check('read it back', r.status === 200 && r.body === 'hello from the drive');

@@ -23,12 +23,59 @@
   "build": {
     "appId": "app.opendrive.desktop",
     "productName": "Open Drive",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["src/**/*", "package.json"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
     "artifactName": "OpenDrive-${version}-${os}-${arch}.${ext}",
-    "win": { "icon": "build/icon.png", "target": [{ "target": "nsis", "arch": ["x64"] }] },
-    "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false, "runAfterFinish": true, "artifactName": "OpenDrive-Setup-${version}.${ext}" },
-    "mac": { "icon": "build/icon.png", "category": "public.app-category.productivity", "target": [{ "target": "dmg", "arch": ["arm64"] }], "identity": null, "hardenedRuntime": false, "extendInfo": { "LSUIElement": false } },
-    "dmg": { "artifactName": "OpenDrive-${version}-arm64.${ext}", "title": "Open Drive ${version}" }
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/win/rclone.exe",
+          "to": "rclone/rclone.exe"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "artifactName": "OpenDrive-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": false
+      }
+    },
+    "dmg": {
+      "artifactName": "OpenDrive-${version}-arm64.${ext}",
+      "title": "Open Drive ${version}"
+    }
   }
 }
