@@ -13,7 +13,7 @@ endif
 NIMFLAGS += --passC:-I$(OSSL)/include --passC:-I$(PFX)/include --passL:-L$(OSSL)/lib --passL:-L$(PFX)/lib --passL:-Wl,-rpath,$(OSSL)/lib --passL:-Wl,-rpath,$(PFX)/lib
 endif
 
-.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-audit test-stress test-notes apk test-desktop test-ui bench ci clean install pkg-macos
+.PHONY: all web assets opend odctl odmount test test-server test-client test-policy test-setup test-library test-audit test-stress test-zip test-notes apk test-desktop test-ui bench ci clean install pkg-macos
 all: assets opend odctl $(if $(filter Windows%,$(UNAME)),,odmount)
 
 web:
@@ -45,6 +45,8 @@ test-stress: all
 	python3 tests/stress_e2e.py                # parallel uploads while other devices connect; early-rejected uploads still get their answer
 test-desktop: all
 	cd desktop && npm ci --no-audit --no-fund && node test/proxy.test.js && ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron test/proxy.test.js && xvfb-run -a node test/app.test.js
+test-zip: all
+	python3 tests/zip_e2e.py                   # folder / multi-item download as a streamed zip (ZIP64=1 adds a 4.5 GiB case)
 test-notes: all
 	python3 tests/notes_dav_e2e.py             # what the Android Notes app does over WebDAV: listing, revisions, conflicts, delete
 	node tests/ui_notes.mjs                    # web Notes in a browser: product switcher, editor, autosave, live update, conflicts
@@ -60,7 +62,7 @@ test-setup: all
 	python3 tests/setup_e2e.py                 # zero-config first run + setup code + opt-in LAN admin
 test-policy: all
 	python3 tests/policy_e2e.py                # SMTP invites (fake server) + require_totp enforcement
-test: test-server test-client test-policy test-setup test-library test-audit test-stress test-notes
+test: test-server test-client test-policy test-setup test-library test-audit test-stress test-notes test-zip
 ci: test
 bench: all
 	python3 tests/bench.py

@@ -54,17 +54,10 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
         <Icon name="material-symbols:cloud" :size="18" />
         <span>{{ auth.usage.free != null ? t('settings.usage.of', { files: auth.usage.files, size: bytes(auth.usage.bytes), total: bytes(auth.usage.bytes + auth.usage.free) }) : t('settings.usage.v', { files: auth.usage.files, size: bytes(auth.usage.bytes) }) }}</span>
       </div>
+      <span class="live" :class="wsState" :title="wsState === 'open' ? t('common.live') : t('common.reconnecting')"><i /><span class="lbl">{{ wsState === 'open' ? t('common.live') : t('common.reconnecting') }}</span></span>
     </nav>
     <header class="bar">
       <button class="icon-btn menu-btn" :aria-label="t('nav.files')" @click="ui.navOpen = !ui.navOpen"><Icon name="material-symbols:menu" /></button>
-      <div class="apps-wrap">
-        <button class="icon-btn" :class="{ on: apps }" :aria-label="t('apps.title')" aria-haspopup="menu" :aria-expanded="apps" @click="apps = !apps"><Icon name="material-symbols:apps" /></button>
-        <div v-if="apps" class="pop apps" role="menu" @keydown.esc="apps = false">
-          <router-link to="/files" class="app" role="menuitem" :class="{ cur: !notesMode }" @click="apps = false"><img src="/icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.drive') }}</b><span class="muted">{{ t('apps.drive.d') }}</span></router-link>
-          <router-link to="/notes" class="app" role="menuitem" :class="{ cur: notesMode }" @click.capture="openNotes"><img src="/notes-icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.notes') }}</b><span class="muted">{{ t('apps.notes.d') }}</span></router-link>
-        </div>
-        <div v-if="apps" class="away" @click="apps = false" />
-      </div>
       <form v-if="notesMode" class="search" role="search" @submit.prevent="router.push('/notes')">
         <Icon name="material-symbols:search" class="si" />
         <input v-model="notes.query" type="search" :placeholder="t('search.notes')" :aria-label="t('search.notes')" @focus="route.name === 'note' && router.push('/notes')" />
@@ -73,7 +66,14 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
         <Icon name="material-symbols:search" class="si" />
         <input v-model="q" type="search" :placeholder="t('search.placeholder')" :aria-label="t('nav.search')" />
       </form>
-      <span class="live" :class="wsState" :title="wsState === 'open' ? t('common.live') : t('common.reconnecting')"><i /><span class="lbl">{{ wsState === 'open' ? t('common.live') : t('common.reconnecting') }}</span></span>
+      <div class="apps-wrap">
+        <button class="icon-btn" :class="{ on: apps }" :aria-label="t('apps.title')" aria-haspopup="menu" :aria-expanded="apps" @click="apps = !apps"><Icon name="material-symbols:apps" /></button>
+        <div v-if="apps" class="pop apps" role="menu" @keydown.esc="apps = false">
+          <router-link to="/files" class="app" role="menuitem" :class="{ cur: !notesMode }" @click="apps = false"><img src="/icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.drive') }}</b><span class="muted">{{ t('apps.drive.d') }}</span></router-link>
+          <router-link to="/notes" class="app" role="menuitem" :class="{ cur: notesMode }" @click.capture="openNotes"><img src="/notes-icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.notes') }}</b><span class="muted">{{ t('apps.notes.d') }}</span></router-link>
+        </div>
+        <div v-if="apps" class="away" @click="apps = false" />
+      </div>
       <div class="acct">
         <button class="avatar" :aria-label="auth.user.email" aria-haspopup="menu" :aria-expanded="menu" @click="menu = !menu">{{ initial }}</button>
         <div v-if="menu" class="pop" role="menu" @keydown.esc="menu = false">
@@ -99,13 +99,13 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
 .usage { display: flex; gap: 8px; align-items: center; padding: 12px 16px; font-size: 13px; }
 .bar { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 0; }
 .menu-btn { display: none; }
-.apps-wrap { position: relative; margin-inline-start: 4px; } .apps { min-width: 0; width: 250px; inset-inline-start: 0; inset-inline-end: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 12px; }
+.apps-wrap { position: relative; margin-inline-start: auto; } .apps { min-width: 0; width: 250px; inset-inline-end: 0; inset-inline-start: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 12px; }
 .app { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px 10px; border-radius: var(--r-lg); color: inherit; text-align: center; font-size: 13px; } .app:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); } .app.cur { background: var(--md-secondary-container); } .app span { font-size: 12px; }
 .search { flex: 1; max-width: 720px; position: relative; }
 .search input { width: 100%; height: 48px; border: 0; border-radius: var(--r-full); background: var(--md-surface-container-high); padding-inline: 52px 20px; font: 400 16px var(--font); color: inherit; }
 .search input:focus { outline: 2px solid var(--md-primary); background: var(--md-surface-container-highest); }
 .si { position: absolute; inset-inline-start: 16px; top: 12px; color: var(--md-on-surface-variant); }
-.live { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--md-on-surface-variant); }
+.live { display: inline-flex; align-items: center; gap: 8px; padding: 0 16px 12px; font-size: 12px; color: var(--md-on-surface-variant); }
 .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--md-outline); } .live.open i { background: #2e9e5b; }
 .acct { position: relative; }
 .avatar { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--md-primary); color: var(--md-on-primary); font: 500 16px var(--font); cursor: pointer; }
@@ -120,6 +120,6 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
   :dir(rtl).nav { translate: 105% 0; } .nav.open { translate: 0 0; }
   .nav-scrim { z-index: 44; } .nav { grid-row: auto; }
   .menu-btn { display: inline-grid; margin-inline-start: 8px; } .bar { padding-inline-start: 0; }
-  .main { border-radius: 28px 28px 0 0; border-inline: 0; border-block-end: 0; margin: 0; } .lbl { display: none; }
+  .main { border-radius: 28px 28px 0 0; border-inline: 0; border-block-end: 0; margin: 0; }
 }
 </style>

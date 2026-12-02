@@ -13,7 +13,7 @@ import { useUi } from '../stores/ui'
 import { useAuth } from '../stores/auth'
 import { useUploads, filesFromDrop } from '../stores/uploads'
 import { onChange } from '../lib/ws'
-import { post, fileUrl, encodePath, ApiError } from '../lib/api'
+import { post, fileUrl, zipUrl, encodePath, ApiError } from '../lib/api'
 import { t } from '../lib/i18n'
 import { bytes, when, kindIcon, previewKind, joinPath, parentOf } from '../lib/format'
 
@@ -88,24 +88,34 @@ function ctx(e, n) {
   const it = []
   if (n) {
     if (one) it.push({ id: 'open', icon: 'material-symbols:open-in-new', label: t('action.open') })
-    if (selectedNodes.value.every((x) => x.kind !== 'dir')) it.push({ id: 'download', icon: 'material-symbols:download', label: t('action.download') })
+    it.push({ id: 'download', icon: 'material-symbols:download', label: isZip(selectedNodes.value) ? t('action.downloadZip') : t('action.download') })
     if (one) it.push({ id: 'details', icon: 'material-symbols:info', label: t('action.details') })
     if (w) { it.push({ sep: true }); if (one) it.push({ id: 'rename', icon: 'material-symbols:edit', label: t('action.rename'), key: 'F2' }); it.push({ id: 'move', icon: 'material-symbols:drive-file-move', label: t('action.move') }, { id: 'copy', icon: 'material-symbols:content-copy', label: t('action.copy') })
       if (one && !owner.value) it.push({ id: 'share', icon: 'material-symbols:person-add', label: t('action.share') })
       it.push({ sep: true }, { id: 'trash', icon: 'material-symbols:delete', label: t('action.delete'), key: 'Del', danger: true }) }
-  } else if (w) it.push({ id: 'upload', icon: 'material-symbols:upload-file', label: t('files.upload') }, { id: 'folder', icon: 'material-symbols:create-new-folder', label: t('files.newFolder') })
+  } else if (path.value !== '/') { it.push({ id: 'downloadHere', icon: 'material-symbols:download', label: t('action.downloadFolderZip') }); if (w) it.push({ sep: true }, { id: 'upload', icon: 'material-symbols:upload-file', label: t('files.upload') }, { id: 'folder', icon: 'material-symbols:create-new-folder', label: t('files.newFolder') }) }
+  else if (w) it.push({ id: 'upload', icon: 'material-symbols:upload-file', label: t('files.upload') }, { id: 'folder', icon: 'material-symbols:create-new-folder', label: t('files.newFolder') })
   menu.value = { x: e.clientX, y: e.clientY, items: it }
 }
 function newMenu(e) {
   const r = e.currentTarget.getBoundingClientRect()
   menu.value = { x: r.left, y: r.top - 150, items: [{ id: 'upload', icon: 'material-symbols:upload-file', label: t('files.upload') }, { id: 'uploaddir', icon: 'material-symbols:drive-folder-upload', label: t('files.uploadFolder') }, { id: 'folder', icon: 'material-symbols:create-new-folder', label: t('files.newFolder') }] }
 }
+const isZip = (ns) => ns.length > 1 || ns.some((n) => n.kind === 'dir')
+/** One file downloads as itself; folders and multi-selections download as a single .zip. */
+function download(ns) {
+  const a = document.createElement('a')
+  if (isZip(ns)) a.href = zipUrl(ns.map((n) => n.path), owner.value)
+  else { a.href = fileUrl(ns[0].path, owner.value, 'download=1'); a.download = ns[0].name }
+  a.click()
+}
 async function pick(id) {
   menu.value = null
   const one = selectedNodes.value[0]
   switch (id) {
     case 'open': open(one); break
-    case 'download': for (const n of selectedNodes.value) { const a = document.createElement('a'); a.href = fileUrl(n.path, owner.value, 'download=1'); a.download = n.name; a.click() } break
+    case 'download': download(selectedNodes.value); break
+    case 'downloadHere': { const a = document.createElement('a'); a.href = zipUrl([path.value], owner.value); a.click(); break }
     case 'details': if (!ui.detailsOpen) ui.toggleDetails(); break
     case 'rename': dlg.value = { kind: 'rename', node: one, value: one.name }; break
     case 'move': dlg.value = { kind: 'move', node: one, nodes: selectedNodes.value, value: path.value }; break
@@ -159,7 +169,7 @@ const emptyMsg = computed(() => fs.error === 'offline' ? t('common.offline') : f
         <div class="grow" />
         <template v-if="selectedNodes.length">
           <span class="muted">{{ t('files.selected', { n: selectedNodes.length }) }}</span>
-          <button v-if="selectedNodes.every((n) => n.kind !== 'dir')" class="icon-btn" :aria-label="t('action.download')" @click="pick('download')"><Icon name="material-symbols:download" /></button>
+          <button class="icon-btn" :aria-label="isZip(selectedNodes) ? t('action.downloadZip') : t('action.download')" :title="isZip(selectedNodes) ? t('action.downloadZip') : t('action.download')" @click="pick('download')"><Icon name="material-symbols:download" /></button>
           <template v-if="writable">
             <button v-if="selectedNodes.length === 1 && !owner" class="icon-btn" :aria-label="t('action.share')" @click="pick('share')"><Icon name="material-symbols:person-add" /></button>
             <button class="icon-btn" :aria-label="t('action.move')" @click="pick('move')"><Icon name="material-symbols:drive-file-move" /></button>

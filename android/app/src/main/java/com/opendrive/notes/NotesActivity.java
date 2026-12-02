@@ -32,7 +32,7 @@ public final class NotesActivity extends AppCompatActivity {
         FrameLayout root = new FrameLayout(this);
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
 
-        MaterialToolbar bar = new MaterialToolbar(this); bar.setTitle("Open Drive Notes"); bar.setNavigationIcon(R.drawable.ic_apps); bar.setNavigationContentDescription("Open Drive apps"); bar.setNavigationOnClickListener(v -> AppSwitcher.show(this, "notes"));
+        MaterialToolbar bar = new MaterialToolbar(this); bar.setTitle("Open Notes"); bar.setNavigationIcon(R.drawable.ic_apps); bar.setNavigationContentDescription("Open Drive apps"); bar.setNavigationOnClickListener(v -> AppSwitcher.show(this, "notes"));
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) { public void handleOnBackPressed() { moveTaskToBack(true); } });
         bar.getMenu().add(0, 1, 0, "Sync now").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         bar.getMenu().add(0, 2, 1, "Sync settings").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
@@ -121,7 +121,25 @@ public final class NotesActivity extends AppCompatActivity {
             body.setText(n.text); body.setVisibility(n.text.isEmpty() ? View.GONE : View.VISIBLE);
             date.setText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(n.updated)) + (App.store.isDirty(n.id) ? " · not synced yet" : ""));
             c.setOnClickListener(v -> startActivity(new Intent(NotesActivity.this, EditorActivity.class).putExtra("id", n.id)));
+            c.setOnLongClickListener(v -> { noteMenu(v, n); return true; });   // long-press = the phone's right-click
         }
+    }
+    private void noteMenu(View anchor, Note n) {
+        android.widget.PopupMenu m = new android.widget.PopupMenu(this, anchor);
+        m.getMenu().add(0, 1, 0, "Open"); m.getMenu().add(0, 2, 1, n.pinned ? "Unpin" : "Pin"); m.getMenu().add(0, 3, 2, "Make a copy");
+        m.getMenu().add(0, 4, 3, "Share as text"); m.getMenu().add(0, 5, 4, "Delete");
+        m.setOnMenuItemClickListener(i -> {
+            switch (i.getItemId()) {
+                case 1: startActivity(new Intent(this, EditorActivity.class).putExtra("id", n.id)); break;
+                case 2: { Note x = App.store.get(n.id); if (x != null) { x.pinned = !x.pinned; App.store.save(x); App.sync.request(800); } break; }
+                case 3: { Note c = Note.blank(); c.title = n.displayTitle() + " (copy)"; c.html = n.html; c.text = n.text; App.store.save(c); App.sync.request(800); break; }
+                case 4: startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, n.displayTitle()).putExtra(Intent.EXTRA_TEXT, (n.title.isEmpty() ? "" : n.title + "\n\n") + n.text), "Share note")); break;
+                case 5: new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Delete this note?").setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete", (d, w) -> { App.store.delete(n.id); App.sync.request(0); }).show(); break;
+            }
+            return true;
+        });
+        m.show();
     }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 }

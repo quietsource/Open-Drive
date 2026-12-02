@@ -1,5 +1,5 @@
 
-## Open Drive Notes
+## Open Notes
 Google-Docs-style notes that sync like your files, in the same app (apps button, top left) and as an Android app that syncs automatically on your home network. See [docs/NOTES.md](docs/NOTES.md). APK: the `OpenDrive-Android-1.0.0.apk` from the [Releases page](https://github.com/quietsource/open-drive/releases).
 
 ## Apps

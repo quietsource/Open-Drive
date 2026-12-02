@@ -5,7 +5,7 @@ template guardTree(body: untyped) =
   try: body
   except TreeError as e: raise httpErr(e.code, e.msg)
 
-import ../odcore/[sqlite, identity, util, ffi, tree, chunker, gc, localfs, staging, chunkfile]
+import ../odcore/[sqlite, identity, util, ffi, tree, chunker, gc, localfs, staging, chunkfile, zipw]
 import http, state, auth
 
 type Access* = tuple[owner: int64, path: string]
@@ -544,11 +544,107 @@ proc handleFileRoute*(r: Request, prefix, rest: string) {.async.} =
     else: raise httpErr(405, "method not allowed")
   else: raise httpErr(404, "not found")
 
+
+# ---- folder / multi-file download as a streamed ZIP ----------------------------------------------
+type ZItem = object
+  zname, path: string
+  isDir: bool
+  size, mtime: int64
+
+proc alreadyCompressed(name: string): bool =
+  let ext = name.rsplit('.', maxsplit = 1)[^1].toLowerAscii
+  ext in ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "mp3", "m4a", "aac", "ogg", "opus", "flac", "mp4", "m4v", "mov", "mkv", "webm", "avi",
+          "zip", "7z", "rar", "gz", "tgz", "bz2", "xz", "zst", "dmg", "iso", "pdf", "docx", "xlsx", "pptx", "odt", "apk", "jar"]
+
+proc handleZip(r: Request) {.async.} =
+  if r.meth notin ["GET", "HEAD"]: raise httpErr(405, "GET only")
+  var paths: seq[string]
+  try:
+    for x in parseJson(r.query.getOrDefault("paths", "[]")): paths.add x.getStr
+  except CatchableError: raise httpErr(400, "bad paths")
+  if paths.len == 0 or paths.len > 2000: raise httpErr(400, "choose between 1 and 2000 items")
+  var owner = 0'i64
+  var items: seq[ZItem]
+  var root: string
+  var top = ""
+  proc walk(path, prefix: string) =
+    if items.len > 250_000: raise httpErr(413, "too many files for one download")
+    let (ok, n) = app.db.ensureFresh(owner, path)
+    if not ok or n.conflictOf != 0: return
+    if n.kind == "dir":
+      items.add ZItem(zname: prefix & n.name & "/", path: path, isDir: true, mtime: n.mtime div 1_000_000_000)
+      discard app.db.reindexDir(owner, path, false)
+      for c in app.db.listDir(owner, path): walk(c.path, prefix & n.name & "/")
+    elif n.kind == "file":
+      items.add ZItem(zname: prefix & n.name, path: path, size: n.size, mtime: n.mtime div 1_000_000_000)
+  guardTree:
+    var first = true
+    for p in paths:
+      let acc = resolve(r, p, false)
+      if first: owner = acc.owner; root = liveRoot(app.db, acc.owner); first = false
+      elif acc.owner != owner: raise httpErr(400, "items must come from one library")
+      if acc.path == "/":
+        for c in app.db.listDir(owner, "/"): walk(c.path, "")
+        top = "Open Drive"
+      else:
+        walk(acc.path, "")
+        if paths.len == 1: top = baseName(acc.path)
+  if top.len == 0: top = "Open Drive"
+  let fname = r.query.getOrDefault("name", "")
+  let zipName = (if fname.len > 0: fname else: top) & ".zip"
+  await r.sendHead(200, [("Content-Type", "application/zip"), ("Content-Disposition", contentDisposition(zipName, true)),
+                         ("Cache-Control", "no-store"), ("X-Accel-Buffering", "no")])
+  if r.meth == "HEAD": return
+  var offset = 0'i64
+  var central = ""
+  var count = 0
+  var buf = newString(1 shl 20)
+  proc emit(data: string) {.async.} =
+    if data.len == 0: return
+    await r.writeBody(data, true)
+    offset += data.len
+  for it in items:
+    var e = ZEntry(name: it.zname, offset: offset, isDir: it.isDir, size: 0)
+    (e.dosTime, e.dosDate) = dosStamp(it.mtime)
+    if it.isDir:
+      await emit(localHeader(e)); central.add centralEntry(e); inc count; continue
+    var f: File
+    try: f = open(diskPath(root, it.path), fmRead)
+    except CatchableError: continue                       # vanished while zipping: leave it out
+    try:
+      e.z64 = it.size >= 0xFFFFFFFF'i64
+      e.deflated = it.size > 0 and not alreadyCompressed(it.zname)      # photos, video, archives gain nothing: store them
+      await emit(localHeader(e))
+      var crc = crcInit(); var total = 0'i64; var stored = 0'i64
+      let dz = if e.deflated: newDeflater(5) else: nil
+      try:
+        while true:
+          let got = f.readBuffer(addr buf[0], buf.len)
+          if got <= 0: break
+          crc = crcUpdate(crc, buf, got); total += got
+          if e.deflated:
+            let z = dz.feed(buf, got, false)
+            if z.len > 0: stored += z.len; await emit(z)
+          else: stored += got; await emit(buf[0 ..< got])
+          noteStreamed(got)
+        if e.deflated:
+          let z = dz.feed("", 0, true)
+          if z.len > 0: stored += z.len; await emit(z)
+      finally: (if dz != nil: dz.close())
+      e.crc = crcFinal(crc); e.size = total; e.csize = stored
+      await emit(dataDescriptor(e)); central.add centralEntry(e); inc count
+    finally: close(f)
+  let cdOffset = offset
+  await emit(central)
+  await emit(endRecords(count, cdOffset, central.len.int64))
+  await r.endChunked()
+
 proc handleApiMisc*(r: Request, name: string, rest: string) {.async.} =
   case name
   of "move": await handleMoveCopy(r, false)
   of "copy": await handleMoveCopy(r, true)
   of "trash": await handleTrash(r)
+  of "zip": await handleZip(r)
   of "versions": await handleVersions(r)
   of "search": await handleSearch(r)
   of "share": await handleShare(r)

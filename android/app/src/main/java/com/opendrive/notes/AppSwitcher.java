@@ -9,13 +9,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
-/** The product switcher (the "waffle"): Open Drive and Open Drive Notes, one app. */
+/** The product switcher (the "waffle"): Open Drive and Open Notes, one app. */
 final class AppSwitcher {
     static void show(Activity from, String current) {
         BottomSheetDialog d = new BottomSheetDialog(from);
         LinearLayout row = new LinearLayout(from); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER); row.setPadding(dp(from, 16), dp(from, 24), dp(from, 16), dp(from, 32));
         row.addView(tile(from, d, "Open Drive", "Files", R.drawable.ic_drive_tile, "drive", current, DriveActivity.class));
-        row.addView(tile(from, d, "Open Drive Notes", "Notes", R.drawable.ic_notes_tile, "notes", current, NotesActivity.class));
+        row.addView(tile(from, d, "Open Notes", "Notes", R.drawable.ic_notes_tile, "notes", current, NotesActivity.class));
         d.setContentView(row); d.show();
     }
     private static View tile(Activity a, BottomSheetDialog d, String name, String sub, int icon, String key, String current, Class<?> to) {

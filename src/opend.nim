@@ -81,7 +81,7 @@ proc handler(r: Request) {.async.} =
     of "auth": await handleAuth(r, after)
     of "pair": await handlePair(r, after)
     of "tree", "file", "meta": await handleFileRoute(r, seg, if rest.len > seg.len: rest[seg.len .. ^1] else: "/")
-    of "move", "copy", "trash", "versions", "search", "share", "me": await handleApiMisc(r, seg, after)
+    of "move", "copy", "trash", "zip", "versions", "search", "share", "me": await handleApiMisc(r, seg, after)
     of "sync":
       if after == "stream": await handleWs(r) else: await handleApiMisc(r, seg, after)
     of "admin": await handleAdmin(r, after)

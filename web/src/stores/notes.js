@@ -3,7 +3,8 @@
 import { defineStore } from 'pinia'
 import { markRaw } from 'vue'
 import { get, del, ApiError, encodePath } from '../lib/api'
-import { NOTES_DIR, EXT, idOfName, notePath, parse, serialize, plain } from '../lib/notefmt'
+import { NOTES_DIR, EXT, idOfName, notePath, parse, serialize, plain, newId } from '../lib/notefmt'
+import { t } from '../lib/i18n'
 
 const cookie = (n) => document.cookie.split('; ').find((c) => c.startsWith(n + '='))?.slice(n.length + 1) || ''
 async function ensureDir() { await fetch(`/api/v1/file${encodePath(NOTES_DIR)}`, { method: 'PUT', headers: { 'X-OD-CSRF': cookie('od_csrf'), 'X-OD-Kind': 'dir', 'X-OD-Mtime': String(Date.now()) }, credentials: 'same-origin' }).catch(() => {}) }
@@ -62,6 +63,8 @@ export const useNotes = defineStore('notes', {
       if (i >= 0) this.list[i] = cache.get(note.id).note; else this.list.push(cache.get(note.id).note)
       return { rev: j.node.rev, conflict: j.conflict_path || '', outcome: j.outcome }
     },
+    async setPinned(n, pinned) { const { note, rev } = await this.open(n.id); note.pinned = pinned; await this.save(note, rev) },
+    async copy(n) { const c = { ...n, id: newId(), title: (n.title || '') + ' ' + t('notes.copySuffix'), created: Date.now(), pinned: false }; await this.save(c, 0); return c },
     async trash(id) {
       await del(`/api/v1/file${encodePath(notePath(id))}`); cache.delete(id); this.list = this.list.filter((n) => n.id !== id)
     },

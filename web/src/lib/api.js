@@ -31,3 +31,6 @@ export const fileUrl = (path, owner, extra = '') => {
   const q = [owner ? `as=${owner}` : '', extra].filter(Boolean).join('&')
   return `/api/v1/file${encodePath(path)}${q ? '?' + q : ''}`
 }
+
+/** One streamed .zip of any mix of files and folders. */
+export const zipUrl = (paths, owner, name) => `/api/v1/zip?paths=${encodeURIComponent(JSON.stringify(paths))}${owner ? `&as=${owner}` : ''}${name ? `&name=${encodeURIComponent(name)}` : ''}`

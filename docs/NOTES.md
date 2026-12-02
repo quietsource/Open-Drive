@@ -1,4 +1,4 @@
-# Open Drive Notes
+# Open Notes
 
 A second product in the same app, Google-Docs-style notes that sync the same way your files do. Switch with the
 apps button (the 3×3 grid) at the top left of Open Drive; Notes opens at `/notes`.
@@ -15,12 +15,12 @@ apps button (the 3×3 grid) at the top left of Open Drive; Notes opens at `/note
   HTML from other devices is sanitised on load (no scripts, styles or unknown tags), on the web and on Android.
 
 ## Android app: the whole suite in one APK (`android/`)
-The app is **Open Drive and Open Drive Notes together**, with the same apps switcher (top left, 3×3 grid) as the web.
+The app is **Open Drive and Open Notes together**, with the same apps switcher (top left, 3×3 grid) as the web.
 - **Open Drive** is the full web interface inside the app: files, upload (including the phone's file picker), download to
   `Downloads/Open Drive`, sharing, trash, settings, administration. It only ever loads your own host, over TLS 1.3, and
   accepts only a certificate issued by the host CA you confirmed at setup. You sign in once with your normal Open Drive
   password (and 2FA code if enabled); the session is kept. If the host is out of reach it says so and offers Notes.
-- **Open Drive Notes** is native and offline-first (below). Choosing Notes in the web switcher inside the app opens this
+- **Open Notes** is native and offline-first (below). Choosing Notes in the web switcher inside the app opens this
   native screen instead of the web version.
 
 Native Notes details:
