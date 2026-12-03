@@ -1,0 +1,26 @@
+// Validation-only init script: builds this repo's APK on a machine with no
+// network, from the pre-seeded cache in .tools/gradle-home. It changes nothing
+// in the repo's own build files: CI keeps using the pinned versions in
+// android/build.gradle and android/app/build.gradle unchanged.
+//
+// What it adapts (local validation only):
+//   com.android.application 8.7.3  -> 8.10.1  (newest stable plugin marker in the cache)
+//   recyclerview 1.3.2 -> 1.1.0, other substitutions added below as the
+//     offline run reports them (each: requested -> cached replacement)
+//   compileSdk 34 -> 36 (the local SDK ships API 36 only; targetSdk stays 34,
+//     so runtime behavior is unchanged)
+gradle.settingsEvaluated { s ->
+  s.pluginManagement.resolutionStrategy.eachPlugin {
+    if (requested.id.id == 'com.android.application') useVersion('8.10.1')
+  }
+}
+gradle.allprojects { p ->
+  p.plugins.withId('com.android.application') {
+    p.android.compileSdk(36)
+  }
+  p.configurations.all { c ->
+    c.resolutionStrategy.dependencySubstitution {
+      substitute module('androidx.recyclerview:recyclerview:1.3.2') using module('androidx.recyclerview:recyclerview:1.1.0')
+    }
+  }
+}

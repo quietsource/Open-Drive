@@ -18,8 +18,8 @@ const post = (p, body, headers) => new Promise((res, rej) => { const r = https.r
     for (let i = 0; i < 100 && !/FIRST-TIME SETUP/.test(log); i++) await sleep(100);
     const code = /Setup code[^:]*: ([A-Z0-9-]{14})/.exec(log)[1];
     const s = await post('/api/v1/setup', { email: 'owner@example.com', password: 'correct horse battery', code });
-    const ck = s.h['set-cookie'].map((c) => c.split(';')[0]); const csrf = /od_csrf=([^;]+)/.exec(ck.join(';'))[1];
-    const pw = JSON.parse((await post('/api/v1/auth/app-password', { name: 'desktop test' }, { cookie: ck.join('; '), 'x-od-csrf': csrf })).b).password;
+    // the app signs in with the same account password as the web interface: no app passwords
+    const pw = 'correct horse battery';
     const userData = path.join(tmp, 'userdata');
     app = await _electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox', `--user-data-dir=${userData}`], env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' } });
     console.log('== first run');
@@ -28,8 +28,8 @@ const post = (p, body, headers) => new Promise((res, rej) => { const r = https.r
     await setup.fill('#addr', 'localhost:19808'); await setup.fill('#email', 'owner@example.com'); await setup.fill('#secret', 'wrong-password');
     await setup.click('#go'); await setup.waitForSelector('#s2:not(.hide)', { timeout: 15000 });
     const fp = await setup.textContent('#fp'); check('shows the host certificate fingerprint to confirm', /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(fp), fp);
-    await setup.click('#trust'); await setup.waitForFunction(() => /Wrong email or app password/.test(document.getElementById('msg2').textContent), null, { timeout: 15000 });
-    check('a wrong app password is refused with a useful message', true);
+    await setup.click('#trust'); await setup.waitForFunction(() => /Wrong email or password/.test(document.getElementById('msg2').textContent), null, { timeout: 15000 });
+    check('a wrong password is refused with a useful message', true);
     await setup.click('#back'); await setup.fill('#secret', pw); await setup.click('#go'); await setup.waitForSelector('#s2:not(.hide)'); await setup.click('#trust');
     console.log('== connected');
     let main; for (let i = 0; i < 100; i++) { const w = app.windows().find((x) => x.url().startsWith('https://localhost:19808')); if (w) { main = w; break; } await sleep(200); }
@@ -39,7 +39,7 @@ const post = (p, body, headers) => new Promise((res, rej) => { const r = https.r
     check('and you can sign in to the full interface', true);
     await main.screenshot({ path: path.join(root, 'tests', 'shots', '30-desktop-window.png') });
     const saved = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
-    check('settings saved with the app password stored encoded, not as plain text', saved.addr === 'localhost:19808' && !JSON.stringify(saved).includes(pw) && saved.fp.length === 64);
+    check('settings saved with the password stored encoded, not as plain text', saved.addr === 'localhost:19808' && !JSON.stringify(saved).includes(pw) && saved.fp.length === 64);
     await app.close(); app = null;
     console.log('== second launch');
     app = await _electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox', `--user-data-dir=${userData}`, '--hidden'] });

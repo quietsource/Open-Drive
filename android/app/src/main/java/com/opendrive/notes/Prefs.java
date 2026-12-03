@@ -8,7 +8,7 @@ public final class Prefs {
     public Prefs(Context c) { p = c.getSharedPreferences("od", Context.MODE_PRIVATE); }
     public String addr() { return p.getString("addr", ""); }                 // ip:port of the host's HTTPS port
     public String email() { return p.getString("email", ""); }
-    public String secret() { return p.getString("secret", ""); }             // an app password created in Open Drive > Settings
+    public String secret() { return p.getString("secret", ""); }             // the account password (stored under the historic key so existing installs stay signed in)
     public String caPem() { return p.getString("ca", ""); }
     public String caFp() { return p.getString("fp", ""); }
     public String name() { return p.getString("name", ""); }

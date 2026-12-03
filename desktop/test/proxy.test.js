@@ -27,9 +27,9 @@ const direct = (method, p, body, headers = {}) => req({ host: 'localhost', port:
     for (let i = 0; i < 100 && !/FIRST-TIME SETUP/.test(log); i++) await sleep(100);
     const code = /Setup code[^:]*: ([A-Z0-9-]{14})/.exec(log)[1];
     let r = await direct('POST', '/api/v1/setup', JSON.stringify({ email: 'owner@example.com', password: 'correct horse battery', code }), { 'content-type': 'application/json' });
-    const cookies = r.headers['set-cookie'].map((c) => c.split(';')[0]); const csrf = /od_csrf=([^;]+)/.exec(cookies.join(';'))[1];
-    r = await direct('POST', '/api/v1/auth/app-password', JSON.stringify({ name: 'desktop' }), { 'content-type': 'application/json', cookie: cookies.join('; '), 'x-od-csrf': csrf });
-    const secret = JSON.parse(r.body).password;
+    const cookies = r.headers['set-cookie'].map((c) => c.split(';')[0]);
+    // the drive signs in with the same account password as the web interface: no app passwords
+    const secret = 'correct horse battery';
 
     console.log('== setup steps the app performs');
     const ca = await trust.fetchCa(addr); const fp = trust.fingerprint(ca);
@@ -68,7 +68,7 @@ const direct = (method, p, body, headers = {}) => req({ host: 'localhost', port:
     r = await L('PROPFIND', '/OpenDrive/../../etc/passwd', null, { depth: '0' }); check('path tricks stay inside the share', r.status !== 200 || !r.body.includes('root:'));
     await p.stop();
     const wrong = proxy.create({ addr, ca, email: 'owner@example.com', secret: 'wrong' }); await wrong.start();
-    r = await req({ proto: 'http', host: '127.0.0.1', port: wrong.port, method: 'PROPFIND', path: '/OpenDrive/', headers: { host: `localhost:${wrong.port}`, depth: '0' } }); check('wrong app password is refused (never silently succeeds)', r.status === 403);
+    r = await req({ proto: 'http', host: '127.0.0.1', port: wrong.port, method: 'PROPFIND', path: '/OpenDrive/', headers: { host: `localhost:${wrong.port}`, depth: '0' } }); check('wrong password is refused (never silently succeeds)', r.status === 403);
     await wrong.stop();
     const leafPem = fs.readdirSync(tmp, { recursive: true }).map(String).find((f) => /(^|\/)host(\.crt|\.pem)$/.test(f));
     if (leafPem) {

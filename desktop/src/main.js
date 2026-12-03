@@ -24,7 +24,7 @@ const icon = () => nativeImage.createFromPath(path.join(__dirname, 'ui', 'icon.p
 async function startBridge() {
   if (bridge) return;
   bridge = proxy.create(cfg);
-  bridge.on('status', (s) => { driveStatus.text = s === 'online' ? 'Connected' : s === 'auth' ? 'Sign-in failed. Update your app password' : 'Host not reachable. Are you on your home network?'; refreshTray(); });
+  bridge.on('status', (s) => { driveStatus.text = s === 'online' ? 'Connected' : s === 'auth' ? 'Sign-in failed. Update your password in Connection settings' : 'Host not reachable. Are you on your home network?'; refreshTray(); });
   const want = cfg.port || 0;
   try { cfg.port = await bridge.start(want); } catch { cfg.port = await bridge.start(0); }
   store.save(cfg);

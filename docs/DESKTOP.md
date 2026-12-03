@@ -37,7 +37,7 @@ Code layout: everything is shared except `src/drive/win.js` and `src/drive/mac.j
 - The drive mounts with macOS's built-in WebDAV client (no admin rights, no extra software).
 
 ## First run
-Enter the host address (or **Find my host automatically**), your email and an **app password** (Open Drive web → Settings).
+Enter the host address (or **Find my host automatically**), your email and your Open Drive password.
 The app shows the host certificate's fingerprint for you to confirm, then signs in, creates the drive and opens Open Drive.
 Sign in to the interface once with your normal password; the session is remembered.
 

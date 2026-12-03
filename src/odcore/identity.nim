@@ -158,16 +158,6 @@ proc purgeExpired*(db: Db) =
   db.exec("DELETE FROM pair_tokens WHERE expires<?", pi n)
   db.exec("DELETE FROM invites WHERE expires<? AND used=1", pi n)
 
-# ---- app passwords for WebDAV / basic-auth-only clients ---------------------------------
-proc createAppPassword*(db: Db, userId: int64, name: string): string =
-  let pw = "od-" & randomHex(16)
-  db.exec("INSERT INTO app_passwords(user_id,name,hash,created) VALUES(?,?,?,?)",
-          pi userId, ps name, ps sha256Hex(pw), pi nowSec())
-  pw
-
-proc checkAppPassword*(db: Db, userId: int64, pw: string): bool =
-  pw.startsWith("od-") and db.scalarInt("SELECT COUNT(*) FROM app_passwords WHERE user_id=? AND hash=?", pi userId, ps sha256Hex(pw)) > 0
-
 # ---- devices & pairing ---------------------------------------------------------------------
 proc createPairToken*(db: Db, userId: int64, ttlSec = 600): string =
   ## 16 base32 chars = 80 bits. The secret is never sent over the wire: the client

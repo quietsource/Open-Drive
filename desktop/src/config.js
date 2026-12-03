@@ -1,5 +1,5 @@
 'use strict';
-// Settings live in the per-user app-data folder. The app password is encrypted with the OS keychain/DPAPI when available.
+// Settings live in the per-user app-data folder. The account password is encrypted with the OS keychain/DPAPI when available.
 const fs = require('fs');
 const path = require('path');
 

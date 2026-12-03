@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Android Notes app syncs over WebDAV with an app password. This drives the exact requests it makes
+"""The Android Notes app syncs over WebDAV with the account password. This drives the exact requests it makes
 (android/app/src/main/java/com/opendrive/notes/Dav.java) against a real host: first-run folder creation, listing with
 revisions, PUT with base revision, concurrent-edit conflicts, delete -- and that web and phone see the same files."""
 import base64, json, os, re, shutil, sys, urllib.parse
@@ -11,8 +11,7 @@ def main():
     srv, invite = e2e.boot()
     try:
         a = Client(); a.j("POST", "/api/v1/auth/invite/redeem", json_body={"email": "owner@example.com", "code": invite, "password": "correct horse battery"})
-        s, ap = a.j("POST", "/api/v1/auth/app-password", json_body={"name": "phone"}); pw = ap["password"]
-        auth = {"Authorization": "Basic " + base64.b64encode(f"owner@example.com:{pw}".encode()).decode()}
+        auth = {"Authorization": "Basic " + base64.b64encode(b"owner@example.com:correct horse battery").decode()}
         phone = Client()
         def dav(m, p, body=None, **h): return phone.req(m, "/dav" + p, body=body, headers={**auth, **h})
         def listing():
@@ -56,7 +55,7 @@ def main():
         s, b = listing(); check("gone from the listing", revs(b) == {})
         s, _, _ = a.req("GET", "/api/v1/file/Notes/aaaa1111.odnote"); check("gone for the web too", s == 404)
         s, _, _ = Client().req("PROPFIND", "/dav/Notes/", headers={"Depth": "1"}); check("no credentials, no access", s == 401)
-        s, _, _ = Client().req("PROPFIND", "/dav/Notes/", headers={"Depth": "1", "Authorization": "Basic " + base64.b64encode(b"owner@example.com:nope").decode()}); check("wrong app password refused", s == 401)
+        s, _, _ = Client().req("PROPFIND", "/dav/Notes/", headers={"Depth": "1", "Authorization": "Basic " + base64.b64encode(b"owner@example.com:nope").decode()}); check("wrong password refused", s == 401)
     finally:
         srv.terminate(); srv.wait(5); shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{e2e.passed} passed, {e2e.failed} failed"); sys.exit(1 if e2e.failed else 0)

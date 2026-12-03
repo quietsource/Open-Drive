@@ -1,5 +1,5 @@
 name: Desktop apps (Windows + macOS)
-# One Electron codebase (desktop/). Windows builds an installer .exe, macOS an Apple-silicon .dmg.
+# One Nim-WebUI codebase (desktop/). Windows builds an NSIS installer .exe, macOS an Apple-silicon .dmg.
 # Run it by hand (Actions > Desktop apps > Run workflow) or push a v* tag. If a release with the tag exists, the files are attached to it.
 on:
   workflow_dispatch:
@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, script: dist:win, pattern: 'desktop/dist/OpenDrive-Setup-*.exe' }
-          - { os: mac, script: dist:mac, pattern: 'desktop/dist/OpenDrive-*-arm64.dmg' }
+          - { os: windows-latest, pattern: 'desktop/dist/OpenDrive-Setup-*.exe' }
+          - { os: mac, pattern: 'desktop/dist/OpenDrive-*-arm64.dmg' }
     runs-on: ${{ matrix.os == 'mac' && (github.event.inputs.mac_runner || 'macos-15') || matrix.os }}
     permissions:
       contents: write
@@ -24,11 +24,16 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - name: Setup Nim
+        uses: jiro4989/setup-nim-action@v2
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          nim-version: '2.2.2'
+
+      - name: Install nim-webui
+        shell: bash
+        run: nimble install -y "https://github.com/webui-dev/nim-webui@#head"
+
       - name: Fetch rclone (bundled for the Windows drive)
         if: ${{ matrix.os == 'windows-latest' }}
         shell: pwsh
@@ -38,14 +43,33 @@ jobs:
           if ((Get-FileHash rclone.zip -Algorithm SHA256).Hash.ToLower() -ne '812bf76cc02c04cf6327f3683f3d5a88e47d36c39db84c1a745777496be7d993') { throw 'rclone checksum mismatch' }
           Expand-Archive rclone.zip -DestinationPath rclone-x
           Copy-Item rclone-x/rclone-v1.68.2-windows-amd64/rclone.exe vendor/win/rclone.exe
-      - run: npm ci
-      - run: npm run ${{ matrix.script }}
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Build Windows binary and NSIS installer
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          nim c -d:release --app:gui -o:dist/OpenDrive.exe src/opendrive_desktop.nim
+          $sslDir = "C:\Program Files\Git\mingw64\bin"
+          if (Test-Path "$sslDir\libssl-3-x64.dll") { Copy-Item "$sslDir\libssl-3-x64.dll" dist/ }
+          if (Test-Path "$sslDir\libcrypto-3-x64.dll") { Copy-Item "$sslDir\libcrypto-3-x64.dll" dist/ }
+          makensis packaging/installer.nsi
+
+      - name: Build macOS binary and DMG
+        if: ${{ matrix.os == 'mac' }}
+        shell: bash
+        run: |
+          brew install openssl@3
+          mkdir -p dist
+          nim c -d:release --passL:-Wl,-rpath,@executable_path/../Frameworks -o:dist/OpenDrive src/opendrive_desktop.nim
+          chmod +x packaging/build-dmg.sh
+          ./packaging/build-dmg.sh 1.0.0
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
           path: ${{ matrix.pattern }}
+
       - name: Attach to the release
         if: ${{ github.event.inputs.tag != '' || startsWith(github.ref, 'refs/tags/v') }}
         continue-on-error: true   # no release with that tag yet: the installers stay available as run artifacts

@@ -69,8 +69,12 @@ const pick = (k) => { tab.value = k; if (k === 'audit') loadAudit() }
       <p v-if="folderDlg.err" class="err-text" role="alert">{{ folderDlg.err }}</p>
       <template #actions><button class="btn" @click="folderDlg = null">{{ t('action.cancel') }}</button><button class="btn filled" form="folderform" type="submit">{{ t('action.save') }}</button></template></Dialog>
     <Dialog v-if="invite" :title="t('admin.invite.created', { email: invite.email })" @close="invite = null">
-      <p class="muted">{{ t('admin.invite.hint', { min: 10 }) }}</p><div class="row"><code class="code grow">{{ invite.invite_code }}</code><button class="icon-btn" :aria-label="t('common.copy')" @click="copy(invite.invite_code)"><Icon name="material-symbols:content-copy" /></button></div>
-      <p v-if="invite.emailed" class="badge ok">E-mail sent</p>
+      <p class="muted">{{ t('admin.invite.hint', { min: 10 }) }}</p>
+      <p><a :href="invite.invite_link" class="mono">{{ invite.invite_link }}</a></p>
+      <div class="row"><button class="btn tonal" @click="copy(invite.invite_link)"><Icon name="material-symbols:link" />{{ t('admin.invite.link') }}</button>
+        <code class="code grow">{{ invite.invite_code }}</code><button class="icon-btn" :aria-label="t('common.copy')" @click="copy(invite.invite_code)"><Icon name="material-symbols:content-copy" /></button></div>
+      <p v-if="invite.emailed" class="badge ok">{{ t('admin.invite.emailed') }}</p>
+      <p v-else class="muted">{{ t('admin.invite.noemail') }}</p>
       <template #actions><button class="btn filled" @click="invite = null">{{ t('action.close') }}</button></template></Dialog>
     <Dialog v-if="pair" :title="t('admin.pair') + ' — ' + pair.email" wide @close="pair = null">
       <div class="row wrap"><QrCode :value="pair.uri" :size="240" /><div class="col" style="flex:1; min-width: 240px"><code class="code">{{ pair.code }}</code><p class="muted">{{ t('settings.devices.hint') }}</p><span class="muted">{{ t('admin.fingerprint') }}</span><span class="mono">{{ pair.ca_fingerprint }}</span></div></div></Dialog>

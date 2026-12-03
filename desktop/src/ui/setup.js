@@ -12,7 +12,7 @@ $('find').onclick = async () => {
   found = f; $('addr').value = f.addr; say($('msg'), 'Found ' + (f.name || 'Open Drive') + ' at ' + f.addr);
 };
 $('go').onclick = async () => {
-  if (!$('email').value || !$('secret').value) return say($('msg'), 'Enter your email and app password.', true);
+  if (!$('email').value || !$('secret').value) return say($('msg'), 'Enter the host address, your email and your password.', true);
   $('go').disabled = true; say($('msg'), 'Connecting…');
   try {
     probed = await window.od.probe($('addr').value);

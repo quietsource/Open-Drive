@@ -26,9 +26,6 @@ CREATE TABLE IF NOT EXISTS pair_tokens(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   secret TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS app_passwords(
-  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS nodes(
   id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   path TEXT NOT NULL, path_ci TEXT NOT NULL, parent TEXT NOT NULL, name TEXT NOT NULL,
@@ -72,6 +69,7 @@ proc migrate*(db: Db): bool =
       ", need " & $SchemaVersion & "). Version 1 stored files as opaque chunks and is not migrated; start with a fresh storage root.")
   db.exec("PRAGMA synchronous=NORMAL")
   db.exec("PRAGMA foreign_keys=ON")
+  db.exec("DROP TABLE IF EXISTS app_passwords")   # removed: WebDAV/desktop/Android sign in with the account password
   db.execScript(Schema)
   db.exec("INSERT OR IGNORE INTO meta(k,v) VALUES('schema', ?)", ps $SchemaVersion)
   try:

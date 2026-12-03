@@ -1,11 +1,22 @@
 ## WebDAV (class 1+2 subset) so any OS can map the drive without the native client.
-## Auth: HTTP Basic with email + app password (or account password when 2FA is off).
+## Auth: HTTP Basic with the account email + account password (no app passwords).
+## Accounts with two-factor authentication cannot use Basic auth (there is nowhere to
+## put the second factor); they sign in through the web interface or a paired device.
 import std/[asyncdispatch, asyncnet, strutils, uri, times, json, tables]
 import ../odcore/[sqlite, util, tree, identity, ffi]
 import http, state, auth, files
 
 proc xmlEsc(s: string): string =
-  s.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"))
+  ## Escape element text, dropping bytes that are illegal in XML 1.0 even when escaped
+  ## (control characters other than tab/LF/CR, which a strict parser rejects with a
+  ## fatal error — file names on disk may legally contain them, e.g. form feed).
+  ## Byte-level filtering is safe for UTF-8: all dropped bytes are single-byte chars,
+  ## multibyte sequences never contain bytes below 0x80.
+  var clean = newStringOfCap(s.len)
+  for c in s:
+    if ord(c) < 0x20 and c notin {'\t', '\n', '\r'}: continue
+    clean.add c
+  clean.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"))
 
 proc href(path: string, isDir: bool): string =
   let p = if path == "/": "" else: path

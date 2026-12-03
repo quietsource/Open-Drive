@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import QrCode from '../components/QrCode.vue'
 import { useAuth } from '../stores/auth'
 import { useUi } from '../stores/ui'
-import { get, post, del, patch } from '../lib/api'
+import { post, patch } from '../lib/api'
 import { t, locale, setLocale, locales } from '../lib/i18n'
 import { mode, seed, SEEDS, setMode, setSeed, seedFromImageFile } from '../lib/theme'
 import { bytes } from '../lib/format'
@@ -13,10 +13,9 @@ const auth = useAuth(); const ui = useUi()
 onMounted(() => auth.loadUsage())
 const pw = ref({ old: '', new: '' }); const pwErr = ref('')
 const totp = ref(null); const totpCode = ref(''); const totpErr = ref('')
-const pair = ref(null); const app = ref(null); const apps = ref([])
+const pair = ref(null)
 const wall = ref(null)
 const dav = `${location.origin}/dav/`
-const loadApps = async () => { apps.value = await get('/api/v1/auth/app-password') }; onMounted(loadApps)
 
 const choose = (m) => { setMode(m); auth.savePrefs() }
 const chooseSeed = (c) => { setSeed(c); auth.savePrefs() }
@@ -27,10 +26,7 @@ async function startTotp() { totp.value = await post('/api/v1/auth/totp/setup');
 async function enableTotp() { totpErr.value = ''; try { await post('/api/v1/auth/totp/enable', { code: totpCode.value }); totp.value = null; await auth.loadUsage(); ui.toast(t('toast.saved')) } catch (e) { totpErr.value = e.message } }
 async function disableTotp() { const p = prompt(t('auth.password')); if (!p) return; try { await post('/api/v1/auth/totp/disable', { password: p }); await auth.loadUsage() } catch (e) { ui.toast(e.message, 'error') } }
 async function makePair() { pair.value = await post('/api/v1/pair/token') }
-async function makeApp() { app.value = (await post('/api/v1/auth/app-password', { name: 'webdav ' + new Date().toLocaleDateString() })).password; loadApps() }
-async function rmApp(a) { await del('/api/v1/auth/app-password?id=' + a.id); loadApps() }
 async function toggleCase(e) { await patch('/api/v1/me', { caseSensitive: e.target.checked }); await auth.loadUsage() }
-const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t('common.copied')) }
 </script>
 <template>
   <div class="page">
@@ -63,9 +59,7 @@ const copy = async (s) => { await navigator.clipboard?.writeText(s); ui.toast(t(
       <div v-if="pair" class="row wrap"><QrCode :value="pair.uri" /><div class="col"><code class="code">{{ pair.code }}</code><span class="muted">{{ t('admin.fingerprint') }}</span><span class="mono">{{ pair.ca_fingerprint }}</span></div></div>
       <div><button class="btn tonal" @click="makePair">{{ t('settings.devices.make') }}</button></div></section>
     <section class="card col" aria-labelledby="s-dav"><h2 id="s-dav">{{ t('settings.dav') }}</h2><p class="muted">{{ t('settings.dav.hint', { url: dav }) }}</p>
-      <div v-if="app" class="card outlined"><p>{{ t('settings.dav.once') }}</p><div class="row"><code class="code grow">{{ app }}</code><button class="icon-btn" :aria-label="t('common.copy')" @click="copy(app)"><Icon name="material-symbols:content-copy" /></button></div></div>
-      <ul class="plain"><li v-for="a in apps" :key="a.id" class="row"><Icon name="material-symbols:key" /><span class="grow">{{ a.name }}</span><button class="icon-btn" :aria-label="t('action.revoke')" @click="rmApp(a)"><Icon name="material-symbols:delete" /></button></li></ul>
-      <div><button class="btn tonal" @click="makeApp">{{ t('settings.dav.make') }}</button></div></section>
+      <p class="muted">{{ t('settings.dav.body') }}</p></section>
     <section class="card col" aria-labelledby="s-sec"><h2 id="s-sec">{{ t('settings.security') }}</h2>
       <form class="col" style="max-width: 420px" @submit.prevent="changePw"><h3>{{ t('settings.password') }}</h3>
         <label class="field"><input v-model="pw.old" type="password" autocomplete="current-password" required placeholder=" " /><label>{{ t('settings.password.old') }}</label></label>

@@ -66,7 +66,10 @@ proc authenticate*(r: Request, allowBasic = false) =
         raise httpErr(429, "too many attempts")
       let (ok, u) = app.db.userByEmail(email)
       if ok and u.state == "active" and u.role != "":
-        if app.db.checkAppPassword(u.id, pw) or (not u.totpEnabled and not app.cfg.requireTotp and verifyPassword(u.pwhash, pw)):
+        # desktop apps, the Android app and plain WebDAV clients sign in with the account password.
+        # Accounts with two-factor authentication cannot use password-only Basic auth (there is
+        # nowhere to put the second factor); they are refused here with a 401.
+        if not u.totpEnabled and not app.cfg.requireTotp and verifyPassword(u.pwhash, pw):
           r.session = Session(userId: u.id, user: u, kind: "basic"); r.authed = true; r.sessionVia = "basic"
           rateReset("basic-id:" & email.toLowerAscii)
           return
@@ -191,21 +194,6 @@ proc handleAuth*(r: Request, sub: string) {.async.} =
     if not verifyPassword(r.session.user.pwhash, jstr(b, "password")): raise httpErr(403, "password is wrong")
     app.db.exec("UPDATE users SET totp_enabled=0, totp_secret=NULL WHERE id=?", pi r.session.user.id)
     await r.respondJson(200, "{\"ok\":true}")
-  of "app-password":
-    authenticate(r)
-    if r.meth == "POST":
-      let b = await parseJsonBody(r)
-      let name = jstr(b, "name")
-      let pw = app.db.createAppPassword(r.session.user.id, if name.len > 0: name else: "app")
-      await r.respondJson(200, $(%*{"password": pw, "note": "shown once"}))
-    elif r.meth == "DELETE":
-      app.db.exec("DELETE FROM app_passwords WHERE user_id=? AND id=?", pi r.session.user.id, ps r.query.getOrDefault("id"))
-      await r.respondJson(200, "{\"ok\":true}")
-    else:
-      var arr = newJArray()
-      for row in app.db.query("SELECT id,name,created FROM app_passwords WHERE user_id=?", pi r.session.user.id):
-        arr.add %*{"id": parseInt(row[0]), "name": row[1], "created": parseInt(row[2])}
-      await r.respondJson(200, $arr)
   else: raise httpErr(404, "not found")
 
 # ---- device pairing (TLS only; no prior trust assumed) -------------------------------------

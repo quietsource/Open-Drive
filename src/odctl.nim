@@ -24,7 +24,7 @@ smtp_host = ""          # leave empty: no outbound network calls are ever made
 smtp_port = 465
 smtp_user = ""
 smtp_pass = ""
-smtp_from = ""
+smtp_from = ""          # sender of invite e-mail (the admin address); empty = the inviting admin's email
 invite_ttl_minutes = 10
 
 [sync]

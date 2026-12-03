@@ -47,7 +47,7 @@ proc handleAdmin*(r: Request, sub: string) {.async.} =
       try: res = app.db.addUser(email, role, app.cfg.inviteTtlMin)
       except AuthError as e: raise httpErr(400, e.msg)
       let link = inviteLink(email, res[1])
-      let mailed = sendInviteMail(app.cfg, email, link, res[1])
+      let mailed = sendInviteMail(app.cfg, email, link, res[1], me.email)
       audit("admin.user.add", me.email, ip, email & " " & role)
       await r.respondJson(201, $(%*{"id": res[0], "email": email, "role": role, "invite_code": res[1], "invite_link": link,
                                      "expires_in": app.cfg.inviteTtlMin * 60, "emailed": mailed}))
@@ -100,7 +100,7 @@ proc handleAdmin*(r: Request, sub: string) {.async.} =
     let code = app.db.createInvite(u.id, app.cfg.inviteTtlMin)
     let link = inviteLink(u.email, code)
     audit("admin.user.reinvite", me.email, ip, u.email)
-    await r.respondJson(200, $(%*{"invite_code": code, "invite_link": link, "emailed": sendInviteMail(app.cfg, u.email, link, code)}))
+    await r.respondJson(200, $(%*{"invite_code": code, "invite_link": link, "emailed": sendInviteMail(app.cfg, u.email, link, code, me.email)}))
   of "devices":
     if r.meth == "DELETE":
       let id = try: parseBiggestInt(r.query.getOrDefault("id", "")) except ValueError: 0'i64

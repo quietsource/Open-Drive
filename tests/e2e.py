@@ -322,11 +322,13 @@ def run_tests(invite):
     s, dd = dev.j("POST", "/api/v1/auth/refresh", json_body={"refresh_token": d["refresh_token"]}); check("refresh rotation", s == 200 and dd["refresh_token"] != d["refresh_token"])
     s, _ = dev.j("POST", "/api/v1/auth/refresh", json_body={"refresh_token": d["refresh_token"]}); check("old refresh token is dead", s == 401)
     dev.bearer = dd["access_token"]
-    # WebDAV with an app password
-    s, ap = a.j("POST", "/api/v1/auth/app-password", json_body={"name": "dav"}); pw = ap["password"]
-    import base64; basic = "Basic " + base64.b64encode(f"owner@example.com:{pw}".encode()).decode()
+    # WebDAV with the account password (no app passwords)
+    import base64; basic = "Basic " + base64.b64encode(b"owner@example.com:correct horse battery").decode()
+    s, _ = a.j("POST", "/api/v1/auth/app-password", json_body={"name": "dav"}); check("app-password endpoint is gone", s == 404, str(s))
     d0 = Client(); s, r, body = d0.req("PROPFIND", "/dav/", headers={"Depth": "1", "Authorization": basic}); check("WebDAV PROPFIND", s == 207 and b"<D:multistatus" in body and b"archive" in body)
     s, r, _ = d0.req("PUT", "/dav/viadav.txt", body=b"dav-data", headers={"Authorization": basic}); s2, r, got = a.req("GET", "/api/v1/file/viadav.txt"); check("WebDAV PUT visible via API", s == 201 and got == b"dav-data")
+    bad = "Basic " + base64.b64encode(b"owner@example.com:wrong password here").decode()
+    s, _, _ = d0.req("PROPFIND", "/dav/", headers={"Depth": "1", "Authorization": bad}); check("WebDAV refuses a wrong password", s == 401, str(s))
     s, _, _ = d0.req("PROPFIND", "/dav/", headers={"Depth": "1"}); check("WebDAV requires credentials", s == 401)
     s, _, _ = d0.req("MKCOL", "/dav/newdir", headers={"Authorization": basic}); s2, _, _ = d0.req("MOVE", "/dav/viadav.txt", headers={"Authorization": basic, "Destination": f"https://localhost:{PORT}/dav/newdir/moved.txt"})
     check("WebDAV MKCOL + MOVE", s == 201 and s2 in (201, 204) and a.req("GET", "/api/v1/file/newdir/moved.txt")[2] == b"dav-data")

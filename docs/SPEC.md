@@ -70,13 +70,13 @@ Changes made on the host are detected (inotify on Linux, periodic stat-walk ever
 | Transport | ODS/1 is carried over the HTTPS API (HTTP/1.1 keep-alive); not custom binary multiplexing |
 
 ## 5. Identity & access
-- Identity = email. Admin adds an email (`odctl user add` or Admin → People) → user in `invited` state + one-time invite code (100 bits, stored hashed, 10 min, single use);
-  with SMTP configured the user also gets an e-mail containing a link and the code.
-- Redeem: email + code + new password (≥ 10 chars, Argon2id t=3 m=64 MiB p=1) → session. Optional TOTP (RFC 6238); `[security] require_totp=true` makes web sessions unusable until 2FA is set up.
+- Identity = email. Admin adds an email (`odctl user add` or Admin → People) → user in `invited` state + one-time invite code (100 bits, stored hashed, 10 min, single use).
+  With SMTP configured the user also gets an e-mail **from the configured admin address** (`[identity] smtp_from`, else the inviting admin's own email) containing a link and the code; without SMTP the admin panel shows the same link + code to hand over directly.
+- Redeem: the link opens the invite page with the email already filled in and locked (it cannot be changed) → user chooses a new password (≥ 10 chars, Argon2id t=3 m=64 MiB p=1) → Create & sign in → session. Optional TOTP (RFC 6238); `[security] require_totp=true` makes web sessions unusable until 2FA is set up.
 - Roles: `owner`, `admin`, `member`, `guest` (read-only everywhere). Last owner cannot be removed/demoted.
 - Web sessions: `HttpOnly; Secure; SameSite=Strict` cookie + CSRF (double-submit header **and** server-side comparison **and** Origin check).
 - Native clients: opaque bearer tokens (1 h) + rotating single-use refresh tokens, **bound to the device certificate**; revocation (`odctl device revoke` / Admin) is effective on the very next request.
-- WebDAV: HTTP Basic with email + *app password* (or account password when 2FA is off).
+- WebDAV: HTTP Basic with the account email + account password (no app passwords). There is no second factor on Basic auth, so accounts with TOTP enabled cannot use password-only clients; they sign in through the web interface or a paired device.
 - Rate limits on login, redeem, refresh, pairing, Basic auth (per IP and per identity). Uniform error + an always-spent Argon2 verification: no user enumeration.
 - **Administrator audit browsing** (opt-in): the owner can enable *Let administrators browse everyone's files*. While on, owners and administrators may list and download any person's files via `?as=<userId>` (UI: *Everyone's files*): strictly read-only, available only where the admin panel is available (loopback listener, or LAN if `admin_from_lan`), every request audited as `admin.browse` (actor, target, method, path), and visible to every user through `GET /api/v1/me` (`adminCanBrowse`) and their Settings. Switching it is itself audited. Default off.
 - Audit log (JSON lines): logins/failures, invites, pairing, file deletes/moves, shares, trash, admin actions.
@@ -98,7 +98,7 @@ Changes made on the host are detected (inotify on Linux, periodic stat-walk ever
 Browsers cannot do this; they trust the CA manually via `http://<host>:7777/pair` after comparing the fingerprint.
 
 ## 7. Web front end
-Vue 3 `<script setup>`, Vite, Pinia, Vue Router. **Material You** dynamic colour via `@material/material-color-utilities`: user-selectable seed, derived from a chosen wallpaper (quantiser lazy-loaded), emitted as CSS custom properties, Light/Dark/System persisted per user. Material Symbols via Iconify with **icons bundled at build time and the API provider disabled** (no network). Roboto Flex is bundled. Views: files (list+grid, breadcrumbs, details pane with version history, context menu, drag-and-drop incl. folders and internal moves, previews for image/video/audio/PDF/text), search (filename + full-text for text files ≤ 1 MiB), trash, shares, settings (theme, language, case-sensitivity, 2FA, app passwords, device pairing), admin (loopback only). Virtualised lists (windowed rows/cells), route-level code splitting, ≤ 180 KB gzip initial JS **(measured ~95 KB)**, WCAG-oriented (keyboard navigation, roles/labels, focus trap, reduced motion, high-contrast), ICU message format (`intl-messageformat`; English complete, Spanish partial, Arabic sample for RTL), logical-property CSS. PWA: manifest + service worker (shell cache, offline read of cached folder listings), upload queue persisted in IndexedDB.
+Vue 3 `<script setup>`, Vite, Pinia, Vue Router. **Material You** dynamic colour via `@material/material-color-utilities`: user-selectable seed, derived from a chosen wallpaper (quantiser lazy-loaded), emitted as CSS custom properties, Light/Dark/System persisted per user. Material Symbols via Iconify with **icons bundled at build time and the API provider disabled** (no network). Roboto Flex is bundled. Views: files (list+grid, breadcrumbs, details pane with version history, context menu, drag-and-drop incl. folders and internal moves, previews for image/video/audio/PDF/text), search (filename + full-text for text files ≤ 1 MiB), trash, shares, settings (theme, language, case-sensitivity, 2FA, network drive, device pairing), admin (loopback only). Virtualised lists (windowed rows/cells), route-level code splitting, ≤ 180 KB gzip initial JS **(measured ~95 KB)**, WCAG-oriented (keyboard navigation, roles/labels, focus trap, reduced motion, high-contrast), ICU message format (`intl-messageformat`; English complete, Spanish partial, Arabic sample for RTL), logical-property CSS. PWA: manifest + service worker (shell cache, offline read of cached folder listings), upload queue persisted in IndexedDB.
 User content is never rendered same-origin as the app: HTML/SVG/XML are served as `text/plain`, every file response carries `default-src 'none'` and `nosniff`.
 
 ## 8. API (all under `https://host:7778`)
@@ -106,7 +106,7 @@ User content is never rendered same-origin as the app: HTML/SVG/XML are served a
 |---|---|
 | `POST /api/v1/auth/invite/redeem` · `login` · `refresh` · `password` | identity |
 | `GET\|DELETE /api/v1/auth/session` | session info / logout |
-| `POST /api/v1/auth/totp/{setup,enable,disable}` · `GET\|POST\|DELETE /auth/app-password` | 2FA, app passwords |
+| `POST /api/v1/auth/totp/{setup,enable,disable}` | 2FA |
 | `GET /api/v1/tree/{path}` | list a directory |
 | `GET\|PUT\|DELETE /api/v1/file/{path}` | read (Range, ETag, `?version=`), write (streamed, chunked-TE ok), trash |
 | `GET\|PATCH /api/v1/meta/{path}` (alias `/file/{path}/meta`) | metadata, chunk list, versions; rename/mode/mtime/xattrs |
@@ -142,7 +142,7 @@ smtp_host = ""             # empty = never any outbound connection
 smtp_port = 465            # 465 implicit TLS, 587 STARTTLS, 25 plain
 smtp_user = ""
 smtp_pass = ""
-smtp_from = ""
+smtp_from = ""             # sender of invite e-mail (the admin address); empty = the inviting admin's email
 invite_ttl_minutes = 10
 
 [sync]

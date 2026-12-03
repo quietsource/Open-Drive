@@ -19,7 +19,11 @@ proc cmd(s: Socket, line: string, expect: int): string =
   if c != expect: raise newException(IOError, "smtp: " & txt.strip())
   txt
 
-proc sendInviteMail*(cfg: Config, toEmail, link, code: string): bool =
+proc sendInviteMail*(cfg: Config, toEmail, link, code: string, adminEmail = ""): bool =
+  ## Sends the invite from the configured admin address: smtp_from when set, else the
+  ## inviting administrator's own email, else the SMTP login. Empty smtp_host (the
+  ## default) means no outbound connections are ever made: returns false and the caller
+  ## shows the link + code to hand over instead.
   if cfg.smtpHost.len == 0: return false
   try:
     let ctx = newContext(verifyMode = CVerifyPeer)
@@ -36,14 +40,15 @@ proc sendInviteMail*(cfg: Config, toEmail, link, code: string): bool =
       discard s.cmd("EHLO opendrive.local", 250)
     if cfg.smtpUser.len > 0:
       discard s.cmd("AUTH PLAIN " & base64.encode("\0" & cfg.smtpUser & "\0" & cfg.smtpPass), 235)
-    let sender = if cfg.smtpFrom.len > 0: cfg.smtpFrom else: cfg.smtpUser
+    let sender = if cfg.smtpFrom.len > 0: cfg.smtpFrom elif adminEmail.len > 0: adminEmail else: cfg.smtpUser
     for bad in [toEmail, sender]:
       if '\r' in bad or '\n' in bad or '>' in bad: return false
     discard s.cmd("MAIL FROM:<" & sender & ">", 250)
     discard s.cmd("RCPT TO:<" & toEmail & ">", 250)
     discard s.cmd("DATA", 354)
-    let body = "You have been invited to " & cfg.instanceName & ".\r\n\r\nOpen this link on your local network to set your password:\r\n" &
-               link & "\r\n\r\nOr enter this one-time code on the invite page: " & code & "\r\n\r\nThe code expires in " &
+    let body = "You have been invited to " & cfg.instanceName & ".\r\n\r\nOpen this link on your local network to create your password and sign in:\r\n" &
+               link & "\r\n\r\nYour email address will already be filled in and cannot be changed; just choose a password (at least 10 characters) and press Create & sign in.\r\n\r\n" &
+               "Or enter this one-time code on the invite page: " & code & "\r\n\r\nThe code expires in " &
                $cfg.inviteTtlMin & " minutes and works once.\r\n"
     let msg = "From: " & sender & "\r\nTo: " & toEmail & "\r\nSubject: Your " & cfg.instanceName & " invite\r\n" &
               "Content-Type: text/plain; charset=utf-8\r\n\r\n" & body.replace("\r\n.", "\r\n..")

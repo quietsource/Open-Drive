@@ -29,13 +29,13 @@ public final class SetupActivity extends AppCompatActivity {
         col.addView(bar);
         LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(20), dp(8), dp(20), dp(20));
         TextView intro = new TextView(this); intro.setTextSize(14);
-        intro.setText("Your notes are stored on this phone and sync through your Open Drive host whenever you are on the same Wi-Fi. Nothing goes over the internet.\n\nIn Open Drive, open Settings and create an app password for this phone.");
+        intro.setText("Your notes are stored on this phone and sync through your Open Drive host whenever you are on the same Wi-Fi. Nothing goes over the internet.\n\nSign in with the same email and password you use in Open Drive on the web.");
         f.addView(intro);
         addr = field(f, "Host address (optional, e.g. 192.168.1.132:7778)", InputType.TYPE_TEXT_VARIATION_URI); addr.setText(App.prefs.addr());
         find = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle); find.setText("Find my host on this network"); find.setOnClickListener(v -> discover());
         f.addView(find);
         email = field(f, "Email", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); email.setText(App.prefs.email());
-        secret = field(f, "App password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        secret = field(f, "Password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         msg = new TextView(this); msg.setPadding(0, dp(12), 0, dp(4)); f.addView(msg);
         go = new MaterialButton(this); go.setText("Connect"); go.setOnClickListener(v -> connect()); f.addView(go);
         if (App.prefs.configured()) {
@@ -59,9 +59,18 @@ public final class SetupActivity extends AppCompatActivity {
         }).start();
     }
 
+    /** Accepts what people actually paste: a bare ip:port, or a full URL with scheme, path and trailing slash. */
+    static String normalizeAddress(String raw) {
+        String a = raw == null ? "" : raw.trim();
+        a = a.replaceFirst("(?i)^https?://", "");
+        int slash = a.indexOf('/');
+        if (slash >= 0) a = a.substring(0, slash);
+        return a.replaceFirst(":+$", "").trim();
+    }
+
     private void connect() {
-        String a = String.valueOf(addr.getText()).trim(), em = String.valueOf(email.getText()).trim(), pw = String.valueOf(secret.getText());
-        if (em.isEmpty() || pw.isEmpty()) { msg.setText("Enter your email and app password."); return; }
+        String a = normalizeAddress(String.valueOf(addr.getText())), em = String.valueOf(email.getText()).trim(), pw = String.valueOf(secret.getText());
+        if (em.isEmpty() || pw.isEmpty()) { msg.setText("Enter your email and password."); return; }
         go.setEnabled(false); msg.setText("Connecting…");
         new Thread(() -> {
             try {
@@ -98,7 +107,7 @@ public final class SetupActivity extends AppCompatActivity {
                 new Dav(Net.pinned(ca), address, em, pw).check();
                 App.prefs.set(address, em, pw, ca, fp, name);
                 runOnUiThread(() -> { App.sync.request(0); startActivity(new Intent(this, HomeActivity.class)); finish(); });
-            } catch (Dav.AuthError e) { runOnUiThread(() -> { go.setEnabled(true); msg.setText("Wrong email or app password. Create an app password in Open Drive > Settings."); });
+            } catch (Dav.AuthError e) { runOnUiThread(() -> { go.setEnabled(true); msg.setText("Wrong email or password. Use the same email and password you sign in with in Open Drive on the web."); });
             } catch (Exception e) { runOnUiThread(() -> { go.setEnabled(true); msg.setText("Could not sign in: " + e.getMessage()); }); }
         }).start();
     }

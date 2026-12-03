@@ -9,5 +9,6 @@ android/build/
 android/app/build/
 android/local.properties
 android/.idea/
+.tools/
 desktop/node_modules/
 desktop/dist/

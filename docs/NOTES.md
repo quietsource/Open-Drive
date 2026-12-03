@@ -31,18 +31,21 @@ Native Java, Material 3 with Material You colours, minSdk 29 (Android 10: TLS 1.
   any non-private address. If the host's address changes, it finds the host again with mDNS (`_opendrive._tcp`) by the
   certificate fingerprint the host announces.
 - **Security.** TLS 1.3 only, trusting only your host's own certificate authority (never the public CAs), no cleartext.
-  First connect shows the CA fingerprint to confirm. It signs in with an **app password** (Open Drive → Settings), which
-  can be revoked there at any time.
+  First connect shows the CA fingerprint to confirm. Notes sync signs in with the same email and password you use in
+  Open Drive on the web (change the web password and the phone asks for the new one).
 
 ### Install
 1. Copy the `OpenDrive-Android-1.0.0.apk` from the [Releases page](https://github.com/quietsource/open-drive/releases) to the phone (or build it, below) and open it; allow "install unknown apps" for
    the app you opened it from. The APK is signed with a debug key, which is fine for sideloading your own build.
-2. In Open Drive on your computer: Settings → create an app password.
-3. Open the app → **Find my host on this network** → email + app password → check the fingerprint → **Trust and connect**.
-   The app password powers Notes sync; for the Open Drive side you then sign in with your normal password.
+2. Open the app → **Find my host on this network** → email + password → check the fingerprint → **Trust and connect**.
+   Notes sync uses that password; for the Open Drive side you then sign in once with the same credentials and the
+   session is kept.
 
 ### Build
 `make apk` (needs the Android SDK, `ANDROID_HOME`, JDK 17), or run the *Android Notes APK* GitHub workflow.
+No network or Gradle daemon available? `tools/build-apk-local.ps1` rebuilds the
+same sources offline with the pre-seeded cache in `.tools` (see
+`.tools/README.md`); it is a validation build — the workflow stays canonical.
 
 ## Tests
 `make test-notes`: `tests/notes_dav_e2e.py` replays the app's exact requests (first-run folder, listing with revisions,

@@ -90,7 +90,7 @@ public final class NotesActivity extends AppCompatActivity {
             case WAITING_LAN: t = "Not on your home network · " + (pend > 0 ? pend + " waiting to sync" : "will sync automatically when you are"); break;
             case SEARCHING: t = "Looking for your Open Drive host…"; break;
             case SYNCING: t = "Syncing…"; break;
-            case AUTH: t = "Sign-in failed · tap to check your email and app password"; break;
+            case AUTH: t = "Sign-in failed · tap to check your email and password"; break;
             case ERROR: t = "Can't sync (" + s.detail + ") · " + pend + " waiting"; break;
             default: t = pend > 0 ? pend + " waiting to sync" : "Synced" + (App.prefs.lastSync() > 0 ? " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(App.prefs.lastSync())) : "");
         }
