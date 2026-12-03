@@ -53,7 +53,10 @@ jobs:
           $sslDir = "C:\Program Files\Git\mingw64\bin"
           if (Test-Path "$sslDir\libssl-3-x64.dll") { Copy-Item "$sslDir\libssl-3-x64.dll" dist/ }
           if (Test-Path "$sslDir\libcrypto-3-x64.dll") { Copy-Item "$sslDir\libcrypto-3-x64.dll" dist/ }
-          makensis packaging/installer.nsi
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) { $makensis = "C:\Program Files (x86)\NSIS\makensis.exe" }
+          if (-not $makensis) { choco install nsis -y; $makensis = "C:\Program Files (x86)\NSIS\makensis.exe" }
+          & $makensis packaging/installer.nsi
 
       - name: Build macOS binary and DMG
         if: ${{ matrix.os == 'mac' }}
