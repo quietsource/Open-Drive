@@ -46,9 +46,9 @@ small{color:var(--tv)}
 
   <section id="s1">
     <h1>Connect to your Open Drive</h1>
-    <p>Open Drive will create a drive on this computer that is your Open Drive. Everything stays on your home network.</p>
-    <label for="addr">Host address</label>
-    <input id="addr" placeholder="192.168.1.132:7778" autocomplete="off" spellcheck="false">
+    <p>Connect to your Open Drive from your home network or anywhere in the world via your Cloudflare Tunnel URL.</p>
+    <label for="addr">Host address or Cloudflare Tunnel URL</label>
+    <input id="addr" placeholder="https://example.trycloudflare.com or 192.168.1.132:7778" autocomplete="off" spellcheck="false">
     <div class="row" style="margin-top:8px"><button class="out" id="find">Find my host automatically</button></div>
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="off">
@@ -105,11 +105,31 @@ $('go').onclick = async () => {
       say($('msg'), r.error || 'Could not reach host.', 'err');
     } else {
       probed = r;
-      $('fp').textContent = r.pretty;
-      const adv = found && found.fp && found.fp.replace(/[^0-9a-f]/gi, '').toLowerCase() === r.fp;
-      say($('msg2'), adv ? 'It matches what the host announced on your network.' : '', adv ? 'ok' : '');
-      $('s1').className = 'hide';
-      $('s2').className = '';
+      if (r.publicTls) {
+        // Public HTTPS (e.g. Cloudflare Tunnel): sign in directly without manual fingerprint prompt
+        say($('msg'), 'Signing in…');
+        const payload = JSON.stringify({
+          addr: probed.addr,
+          ca: probed.ca,
+          fp: probed.fp,
+          email: $('email').value.trim(),
+          secret: $('secret').value,
+          name: found ? (found.name || '') : ''
+        });
+        const cr = JSON.parse(await odConnect(payload));
+        if (!cr.ok) {
+          say($('msg'), cr.error || 'Sign-in failed.', 'err');
+        } else {
+          say($('msg'), 'Connected. Opening Open Drive…', 'ok');
+          window.location.href = cr.webUrl;
+        }
+      } else {
+        $('fp').textContent = r.pretty;
+        const adv = found && found.fp && found.fp.replace(/[^0-9a-f]/gi, '').toLowerCase() === r.fp;
+        say($('msg2'), adv ? 'It matches what the host announced on your network.' : '', adv ? 'ok' : '');
+        $('s1').className = 'hide';
+        $('s2').className = '';
+      }
     }
   } catch (e) {
     say($('msg'), String(e), 'err');

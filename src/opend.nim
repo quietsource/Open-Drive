@@ -1,7 +1,7 @@
 ## opend — Open Drive core daemon.
 import std/[asyncdispatch, asyncnet, os, strutils, tables, json, parseopt, osproc, times, nativesockets]
 import odcore/[setup, cli, tree, config, sqlite, schema, chunker, pki, tlsutil, util, identity, netif, gc, ffi]
-import opend/[http, ws, state, auth, files, dav, admin, assets, mdns, watcher]
+import opend/[http, ws, state, auth, files, dav, admin, assets, mdns, watcher, tunnel]
 
 const Version = "1.0.0"
 
@@ -86,6 +86,7 @@ proc handler(r: Request) {.async.} =
       if after == "stream": await handleWs(r) else: await handleApiMisc(r, seg, after)
     of "admin": await handleAdmin(r, after)
     of "setup": await handleSetup(r)
+    of "tunnel": await r.respond(200, $(%*{"url": tunnelUrl, "active": tunnelActive}), "application/json")
     else: raise httpErr(404, "not found")
   elif p == "/ws": await handleWs(r)
   elif p == "/dav" or p.startsWith("/dav/"): await handleDav(r)
@@ -173,6 +174,7 @@ proc main() {.async.} =
   asyncCheck plain.serve(handler, noop)
   asyncCheck housekeeping()
   asyncCheck startWatching()
+  asyncCheck startTunnel(cfg.root, cfg.portTls)
   if getEnv("OD_DEBUG_MEM").len > 0: asyncCheck memDebug()
 
   let md = Mdns(instance: cfg.instanceName, host: hostLabel(), fp: app.caFp, port: cfg.portTls)

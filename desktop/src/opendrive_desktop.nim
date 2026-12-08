@@ -39,13 +39,26 @@ proc handleDiscover(e: Event) =
 proc handleProbe(e: Event) =
   var address = e.getString().strip()
   if address.len == 0:
-    e.returnString($(%*{"ok": false, "error": "Enter the host address, or use Find."}))
+    e.returnString($(%*{"ok": false, "error": "Enter the host address or tunnel URL, or use Find."}))
     return
+  if address.startsWith("https://"): address = address[8 .. ^1]
+  elif address.startsWith("http://"): address = address[7 .. ^1]
+  let slash = address.find('/')
+  if slash >= 0: address = address[0 ..< slash]
+  let (h0, _) = splitAddr(address)
   if ':' notin address:
-    address &= ":7778"
+    address &= (if isPrivate(h0): ":7778" else: ":443")
   let (host, _) = splitAddr(address)
   if not isPrivate(host):
-    e.returnString($(%*{"ok": false, "error": "Only home-network addresses can be used."}))
+    # Public HTTPS host (e.g. Cloudflare Tunnel *.trycloudflare.com): uses publicly trusted TLS
+    e.returnString($(%*{
+      "ok": true,
+      "addr": address,
+      "ca": "system",
+      "fp": "system",
+      "pretty": "Public HTTPS (Cloudflare / System CA)",
+      "publicTls": true,
+    }))
     return
   try:
     let ca = fetchCa(address)
@@ -56,6 +69,7 @@ proc handleProbe(e: Event) =
       "ca": ca,
       "fp": fp,
       "pretty": prettyFp(fp),
+      "publicTls": false,
     }))
   except CatchableError as err:
     e.returnString($(%*{"ok": false, "error": err.msg}))
@@ -70,11 +84,7 @@ proc handleConnect(e: Event) =
     let secret = j["secret"].getStr()
     let name = j.getOrDefault("name").getStr("")
 
-    let (host, _) = splitAddr(address)
-    if not isPrivate(host):
-      e.returnString($(%*{"ok": false, "error": "Only home-network addresses can be used."}))
-      return
-    if fingerprint(ca) != fp:
+    if ca != "system" and fingerprint(ca) != fp:
       e.returnString($(%*{"ok": false, "error": "Certificate changed during setup. Start again."}))
       return
 
