@@ -1,4 +1,4 @@
-name: Android Notes APK
+name: Open Drive Android APK
 on:
   push: { paths: ['android/**', '.github/workflows/android.yml'] }
   workflow_dispatch:
@@ -11,5 +11,6 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
         working-directory: android
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk android/OpenDrive-Android-1.0.0.apk
       - uses: actions/upload-artifact@v4
-        with: { name: OpenDriveNotes-apk, path: android/app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: OpenDrive-Android-apk, path: android/OpenDrive-Android-1.0.0.apk }
