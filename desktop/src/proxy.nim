@@ -308,6 +308,18 @@ proc handleClient(client: Socket, host: string, hostPort: int, caPem, authHeader
       bridgeState.status = "offline"
     sendSimple(client, "502 Bad Gateway", [("Content-Type", "text/plain")], "Open Drive host unreachable")
 
+type
+  ClientJob = object
+    client: Socket
+    host: string
+    hostPort: int
+    caPem: string
+    authHeader: string
+
+proc clientWorker(job: ClientJob) {.thread.} =
+  {.cast(gcsafe).}:
+    handleClient(job.client, job.host, job.hostPort, job.caPem, job.authHeader)
+
 proc bridgeLoop() {.thread.} =
   {.cast(gcsafe).}:
     while true:
@@ -328,7 +340,11 @@ proc bridgeLoop() {.thread.} =
       try:
         srv.accept(client)
         if client != nil:
-          handleClient(client, host, hostPort, caPem, authHeader)
+          var t: Thread[ClientJob]
+          createThread(t, clientWorker, ClientJob(
+            client: client, host: host, hostPort: hostPort,
+            caPem: caPem, authHeader: authHeader
+          ))
       except CatchableError:
         withLock(bridgeLock):
           if not bridgeState.running: break

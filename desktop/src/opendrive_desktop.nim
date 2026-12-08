@@ -107,13 +107,15 @@ proc main() =
   if isConfigured(cfg):
     ensureBridgeAndMount()
     mainWin.setSize(1280, 820)
-    mainWin.show(getWebUrl())
+    if not mainWin.showWv(getWebUrl()):
+      discard mainWin.show(getWebUrl())
   else:
     mainWin.setSize(520, 700)
     mainWin.bind("odDiscover", handleDiscover)
     mainWin.bind("odProbe", handleProbe)
     mainWin.bind("odConnect", handleConnect)
-    mainWin.show(SetupHtml)
+    if not mainWin.showWv(SetupHtml):
+      discard mainWin.show(SetupHtml)
 
   webui.wait()
   unmountDrive()

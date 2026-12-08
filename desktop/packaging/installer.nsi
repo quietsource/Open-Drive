@@ -5,6 +5,8 @@ OutFile "..\dist\OpenDrive-Setup-1.0.0.exe"
 InstallDir "$LOCALAPPDATA\Programs\OpenDrive"
 RequestExecutionLevel user
 
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenDrive"
+
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -22,6 +24,16 @@ Section "Install"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
+  ; Register in Windows Settings -> Apps -> Installed apps
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Open Drive"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Open Drive"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\OpenDrive.exe"
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+
   CreateDirectory "$SMPROGRAMS\Open Drive"
   CreateShortcut "$SMPROGRAMS\Open Drive\Open Drive.lnk" "$INSTDIR\OpenDrive.exe"
   CreateShortcut "$SMPROGRAMS\Open Drive\Uninstall Open Drive.lnk" "$INSTDIR\Uninstall.exe"
@@ -29,6 +41,7 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  DeleteRegKey HKCU "${UNINST_KEY}"
   Delete "$DESKTOP\Open Drive.lnk"
   Delete "$SMPROGRAMS\Open Drive\Open Drive.lnk"
   Delete "$SMPROGRAMS\Open Drive\Uninstall Open Drive.lnk"
