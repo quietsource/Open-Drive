@@ -29,9 +29,9 @@ public final class SetupActivity extends AppCompatActivity {
         col.addView(bar);
         LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(20), dp(8), dp(20), dp(20));
         TextView intro = new TextView(this); intro.setTextSize(14);
-        intro.setText("Your notes are stored on this phone and sync through your Open Drive host whenever you are on the same Wi-Fi. Nothing goes over the internet.\n\nSign in with the same email and password you use in Open Drive on the web.");
+        intro.setText("Connect to your Open Drive from your home network or anywhere in the world via your Cloudflare Tunnel URL.\n\nSign in with the same email and password you use in Open Drive on the web.");
         f.addView(intro);
-        addr = field(f, "Host address (optional, e.g. 192.168.1.132:7778)", InputType.TYPE_TEXT_VARIATION_URI); addr.setText(App.prefs.addr());
+        addr = field(f, "Cloudflare Tunnel URL or host address (e.g. example.trycloudflare.com)", InputType.TYPE_TEXT_VARIATION_URI); addr.setText(App.prefs.addr());
         find = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle); find.setText("Find my host on this network"); find.setOnClickListener(v -> discover());
         f.addView(find);
         email = field(f, "Email", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); email.setText(App.prefs.email());
@@ -77,9 +77,14 @@ public final class SetupActivity extends AppCompatActivity {
                 String address = a;
                 Discovery.Found found = null;
                 if (address.isEmpty()) { found = Discovery.find(this, 6000, null); if (found == null) throw new Exception("Could not find a host on this network. Type its address."); address = found.addr(); }
-                if (!address.contains(":")) address += ":7778";
+                String hostOnly = address.contains(":") ? address.substring(0, address.lastIndexOf(':')) : address;
+                if (!address.contains(":")) address += Net.isPrivate(hostOnly) ? ":7778" : ":443";
                 String host = address.substring(0, address.lastIndexOf(':'));
-                if (!Net.isPrivate(host)) throw new Exception("Only home-network addresses can be used.");
+                if (!Net.isPrivate(host)) {
+                    // Public HTTPS (e.g. Cloudflare Tunnel *.trycloudflare.com): sign in directly using system TLS
+                    finish(address, em, pw, "system", "system", "");
+                    return;
+                }
                 String ca;
                 OkHttpClient boot = Net.bootstrap();
                 try (Response r = boot.newCall(new Request.Builder().url("https://" + address + "/.well-known/opendrive-ca.pem").build()).execute()) {
