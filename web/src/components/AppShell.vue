@@ -9,18 +9,31 @@ import { useUploads } from '../stores/uploads'
 import { t } from '../lib/i18n'
 import { bytes } from '../lib/format'
 import { useNotes } from '../stores/notes'
+import { useMedia } from '../stores/media'
 import { connect, disconnect, wsState, onChange } from '../lib/ws'
 
 const auth = useAuth(); const ui = useUi(); const route = useRoute(); const router = useRouter(); const up = useUploads()
-const notes = useNotes()
+const notes = useNotes(); const media = useMedia()
 const notesMode = computed(() => route.meta.product === 'notes')
+const mediaMode = computed(() => route.meta.product === 'media')
 const apps = ref(false)
 // inside the Android app, Notes is the app's own offline-first screen: hand over to it instead of opening the web version
 function openNotes(e) { apps.value = false; if (window.OpenDriveApp) { e.preventDefault(); window.OpenDriveApp.openNotes() } }
 const q = ref(route.query.q || ''); const menu = ref(false)
-const isActive = (match) => match === 'notes' ? route.meta.product === 'notes' : (route.name === 'files' && route.query.audit ? match === 'audit' : route.name === match)   // browsing someone's files belongs to "Everyone's files"
+const isActive = (match) => {
+  if (match === 'notes') return route.meta.product === 'notes'
+  if (match.startsWith('media:')) return route.meta.product === 'media' && (route.query.tab || 'home') === match.slice(6)
+  return route.name === 'files' && route.query.audit ? match === 'audit' : route.name === match
+}
 const nav = computed(() => notesMode.value ? [
   { to: '/notes', icon: 'material-symbols:sticky-note-2-outline', label: t('nav.notes'), match: 'notes' },
+  { to: '/settings', icon: 'material-symbols:settings', label: t('nav.settings'), match: 'settings' },
+] : mediaMode.value ? [
+  { to: '/media', icon: 'material-symbols:home', label: t('nav.mediaHome'), match: 'media:home' },
+  { to: '/media?tab=movies', icon: 'material-symbols:movie', label: t('nav.mediaMovies'), match: 'media:movies' },
+  { to: '/media?tab=shows', icon: 'material-symbols:tv', label: t('nav.mediaShows'), match: 'media:shows' },
+  { to: '/media?tab=music', icon: 'material-symbols:music-note', label: t('nav.mediaMusic'), match: 'media:music' },
+  { to: '/media?tab=photos', icon: 'material-symbols:photo-library', label: t('nav.mediaPhotos'), match: 'media:photos' },
   { to: '/settings', icon: 'material-symbols:settings', label: t('nav.settings'), match: 'settings' },
 ] : [
   { to: '/files', icon: 'material-symbols:folder-open', label: t('nav.files'), match: 'files' },
@@ -45,7 +58,7 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
     <a class="skip" href="#main">Skip to content</a>
     <div v-if="ui.navOpen" class="scrim nav-scrim" @click="ui.navOpen = false" />
     <nav class="nav" :class="{ open: ui.navOpen }" :aria-label="t('app.name')">
-      <div class="brand row"><img :src="notesMode ? '/notes-icon.svg' : '/icon.svg'" width="32" height="32" alt="" /><h3>{{ notesMode ? t('apps.notes') : auth.instance }}</h3></div>
+      <div class="brand row"><img :src="notesMode ? '/notes-icon.svg' : mediaMode ? '/media-icon.svg' : '/icon.svg'" width="32" height="32" alt="" /><h3>{{ notesMode ? t('apps.notes') : mediaMode ? t('apps.media') : auth.instance }}</h3></div>
       <router-link v-for="n in nav" :key="n.to" :to="n.to" class="nav-item" :class="{ active: isActive(n.match) }" :aria-current="isActive(n.match) ? 'page' : undefined">
         <Icon :name="n.icon" /><span>{{ n.label }}</span>
       </router-link>
@@ -62,6 +75,10 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
         <Icon name="material-symbols:search" class="si" />
         <input v-model="notes.query" type="search" :placeholder="t('search.notes')" :aria-label="t('search.notes')" @focus="route.name === 'note' && router.push('/notes')" />
       </form>
+      <form v-else-if="mediaMode" class="search" role="search" @submit.prevent>
+        <Icon name="material-symbols:search" class="si" />
+        <input v-model="media.query" type="search" :placeholder="t('search.media')" :aria-label="t('search.media')" />
+      </form>
       <form v-else class="search" role="search" @submit.prevent="search">
         <Icon name="material-symbols:search" class="si" />
         <input v-model="q" type="search" :placeholder="t('search.placeholder')" :aria-label="t('nav.search')" />
@@ -69,8 +86,9 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
       <div class="apps-wrap">
         <button class="icon-btn" :class="{ on: apps }" :aria-label="t('apps.title')" aria-haspopup="menu" :aria-expanded="apps" @click="apps = !apps"><Icon name="material-symbols:apps" /></button>
         <div v-if="apps" class="pop apps" role="menu" @keydown.esc="apps = false">
-          <router-link to="/files" class="app" role="menuitem" :class="{ cur: !notesMode }" @click="apps = false"><img src="/icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.drive') }}</b><span class="muted">{{ t('apps.drive.d') }}</span></router-link>
+          <router-link to="/files" class="app" role="menuitem" :class="{ cur: !notesMode && !mediaMode }" @click="apps = false"><img src="/icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.drive') }}</b><span class="muted">{{ t('apps.drive.d') }}</span></router-link>
           <router-link to="/notes" class="app" role="menuitem" :class="{ cur: notesMode }" @click.capture="openNotes"><img src="/notes-icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.notes') }}</b><span class="muted">{{ t('apps.notes.d') }}</span></router-link>
+          <router-link to="/media" class="app" role="menuitem" :class="{ cur: mediaMode }" @click="apps = false"><img src="/media-icon.svg" width="40" height="40" alt="" /><b>{{ t('apps.media') }}</b><span class="muted">{{ t('apps.media.d') }}</span></router-link>
         </div>
         <div v-if="apps" class="away" @click="apps = false" />
       </div>
@@ -99,7 +117,7 @@ const initial = computed(() => (auth.user?.email || '?')[0].toUpperCase())
 .usage { display: flex; gap: 8px; align-items: center; padding: 12px 16px; font-size: 13px; }
 .bar { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 0; }
 .menu-btn { display: none; }
-.apps-wrap { position: relative; margin-inline-start: auto; } .apps { min-width: 0; width: 250px; inset-inline-end: 0; inset-inline-start: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 12px; }
+.apps-wrap { position: relative; margin-inline-start: auto; } .apps { min-width: 0; width: 320px; inset-inline-end: 0; inset-inline-start: auto; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; padding: 12px; }
 .app { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px 10px; border-radius: var(--r-lg); color: inherit; text-align: center; font-size: 13px; } .app:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); } .app.cur { background: var(--md-secondary-container); } .app span { font-size: 12px; }
 .search { flex: 1; max-width: 720px; position: relative; }
 .search input { width: 100%; height: 48px; border: 0; border-radius: var(--r-full); background: var(--md-surface-container-high); padding-inline: 52px 20px; font: 400 16px var(--font); color: inherit; }

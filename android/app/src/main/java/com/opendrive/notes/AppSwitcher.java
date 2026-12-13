@@ -24,7 +24,9 @@ final class AppSwitcher {
         TextView n = new TextView(a); n.setText(name); n.setTextSize(14); n.setGravity(Gravity.CENTER); n.setPadding(0, dp(a, 8), 0, 0); n.setTypeface(null, android.graphics.Typeface.BOLD); t.addView(n);
         TextView s = new TextView(a); s.setText(sub); s.setTextSize(12); s.setAlpha(.7f); t.addView(s);
         if (key.equals(current)) t.setAlpha(.6f);
-        t.setOnClickListener(v -> { d.dismiss(); if (!key.equals(current)) { App.prefs.product(key); a.startActivity(new Intent(a, to).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); } });
+        t.setOnClickListener(v -> { d.dismiss(); if (!key.equals(current)) {
+            if (key.equals("drive") && !App.prefs.configured()) { a.startActivity(new Intent(a, SetupActivity.class)); return; }   // files need the host; notes do not
+            App.prefs.product(key); a.startActivity(new Intent(a, to).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); } });
         t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         return t;
     }

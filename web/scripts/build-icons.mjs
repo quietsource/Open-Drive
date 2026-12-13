@@ -2,7 +2,8 @@
 // (Open Drive makes no outbound network requests).
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-const root = new URL('../src/', import.meta.url).pathname
+import { fileURLToPath } from 'node:url'
+const root = fileURLToPath(new URL('../src/', import.meta.url))
 const used = new Set()
 const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.(vue|js)$/.test(f) && !f.includes('generated')) for (const m of readFileSync(p, 'utf8').matchAll(/material-symbols:([a-z0-9-]+)/g)) used.add(m[1]) } }
 walk(root)

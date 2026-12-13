@@ -86,7 +86,7 @@ public final class NotesActivity extends AppCompatActivity {
         if (!query.isEmpty() && l.isEmpty()) empty.setText("No matching notes");
         SyncManager s = App.sync; int pend = App.store.pending(); String t;
         switch (s.state) {
-            case NOT_SET_UP: t = "Sync is off · tap to connect to your Open Drive host"; break;
+            case NOT_SET_UP: t = "Offline · notes stay on this phone" + (pend > 0 ? " (" + pend + " waiting)" : "") + " · tap to connect to your Open Drive host and sync"; break;
             case WAITING_LAN: t = "Not on your home network · " + (pend > 0 ? pend + " waiting to sync" : "will sync automatically when you are"); break;
             case SEARCHING: t = "Looking for your Open Drive host…"; break;
             case SYNCING: t = "Syncing…"; break;

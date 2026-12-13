@@ -69,6 +69,14 @@ public final class SyncManager {
     }
 
     public void runNow(String why) {
+        runOnce(why);
+        // Offline notes waiting? If this phone is on Wi-Fi but the host is not answering yet (network just came up,
+        // host still waking), keep retrying until they are on the host.
+        if (App.prefs.configured() && App.store.pending() > 0 && onLan() && state != State.OK && state != State.AUTH)
+            App.main.postDelayed(() -> request(0), 15000);
+    }
+
+    private void runOnce(String why) {
         synchronized (lock) {
             Prefs p = App.prefs;
             if (!p.configured()) { set(State.NOT_SET_UP, ""); return; }

@@ -29,7 +29,7 @@ public final class SetupActivity extends AppCompatActivity {
         col.addView(bar);
         LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(20), dp(8), dp(20), dp(20));
         TextView intro = new TextView(this); intro.setTextSize(14);
-        intro.setText("Your notes are stored on this phone and sync through your Open Drive host whenever you are on the same Wi-Fi. Nothing goes over the internet.\n\nSign in with the same email and password you use in Open Drive on the web.");
+        intro.setText("Your notes are stored on this phone and work with no connection at all. Notes written offline sync to your Open Drive host automatically the next time you are on the same Wi-Fi. Nothing goes over the internet.\n\nSign in with the same email and password you use in Open Drive on the web.");
         f.addView(intro);
         addr = field(f, "Host address (optional, e.g. 192.168.1.132:7778)", InputType.TYPE_TEXT_VARIATION_URI); addr.setText(App.prefs.addr());
         find = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle); find.setText("Find my host on this network"); find.setOnClickListener(v -> discover());
@@ -59,12 +59,14 @@ public final class SetupActivity extends AppCompatActivity {
         }).start();
     }
 
-    /** Accepts what people actually paste: a bare ip:port, or a full URL with scheme, path and trailing slash. */
+    /** Accepts what people actually paste: a bare ip:port, or a full URL with scheme, path, query, and spaces. */
     static String normalizeAddress(String raw) {
-        String a = raw == null ? "" : raw.trim();
+        String a = raw == null ? "" : raw.trim().replaceAll("\\s+", "");
         a = a.replaceFirst("(?i)^https?://", "");
         int slash = a.indexOf('/');
         if (slash >= 0) a = a.substring(0, slash);
+        int q = a.indexOf('?');
+        if (q >= 0) a = a.substring(0, q);
         return a.replaceFirst(":+$", "").trim();
     }
 

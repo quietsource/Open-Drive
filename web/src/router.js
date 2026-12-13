@@ -10,6 +10,7 @@ const router = createRouter({
     { path: '/invite', name: 'invite', component: () => import('./views/LoginView.vue'), meta: { public: true } },
     { path: '/notes', name: 'notes', component: () => import('./views/NotesView.vue'), meta: { product: 'notes' } },
     { path: '/notes/:id', name: 'note', component: () => import('./views/NoteEditor.vue'), meta: { product: 'notes' } },
+    { path: '/media', name: 'media', component: () => import('./views/MediaView.vue'), meta: { product: 'media' } },
     { path: '/files/:path(.*)*', name: 'files', component: () => import('./views/FilesView.vue') },
     { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
     { path: '/shared', name: 'shared', component: () => import('./views/SharedView.vue') },

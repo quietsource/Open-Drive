@@ -1,7 +1,7 @@
 ## opend — Open Drive core daemon.
 import std/[asyncdispatch, asyncnet, os, strutils, tables, json, parseopt, osproc, times, nativesockets]
 import odcore/[setup, cli, tree, config, sqlite, schema, chunker, pki, tlsutil, util, identity, netif, gc, ffi]
-import opend/[http, ws, state, auth, files, dav, admin, assets, mdns, watcher]
+import opend/[http, ws, state, auth, files, dav, admin, assets, mdns, watcher, media]
 
 const Version = "1.0.0"
 
@@ -84,6 +84,7 @@ proc handler(r: Request) {.async.} =
     of "move", "copy", "trash", "zip", "versions", "search", "share", "me": await handleApiMisc(r, seg, after)
     of "sync":
       if after == "stream": await handleWs(r) else: await handleApiMisc(r, seg, after)
+    of "media": await handleMedia(r, after)
     of "admin": await handleAdmin(r, after)
     of "setup": await handleSetup(r)
     else: raise httpErr(404, "not found")

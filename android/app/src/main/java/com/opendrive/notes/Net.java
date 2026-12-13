@@ -53,10 +53,14 @@ final class Net {
     static String pretty(String hex) { return hex.replaceAll("(..)(?!$)", "$1:").toUpperCase(); }
     static String norm(String s) { return s == null ? "" : s.replaceAll("[^0-9a-fA-F]", "").toLowerCase(); }
 
-    /** Notes only ever sync over a private (home) address. */
+    /** Notes sync over private / local network addresses (RFC1918, link-local, .local, bare LAN hostnames). */
     static boolean isPrivate(String host) {
-        if (host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.") || host.equals("localhost")) return true;
-        if (host.startsWith("172.")) { try { int b = Integer.parseInt(host.split("\\.")[1]); return b >= 16 && b <= 31; } catch (Exception e) { return false; } }
-        return host.endsWith(".local") || host.startsWith("fe80:") || host.startsWith("fd") || host.startsWith("[fe80") || host.startsWith("[fd");
+        if (host == null || host.isEmpty()) return false;
+        String h = host.toLowerCase().trim();
+        if (h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.") || h.startsWith("127.") || h.equals("localhost")) return true;
+        if (h.startsWith("172.")) { try { int b = Integer.parseInt(h.split("\\.")[1]); return b >= 16 && b <= 31; } catch (Exception e) { return false; } }
+        if (h.startsWith("100.")) { try { int b = Integer.parseInt(h.split("\\.")[1]); return b >= 64 && b <= 127; } catch (Exception e) { return false; } }
+        if (!h.contains(".") && !h.contains(":")) return true; // bare LAN hostname like "homeserver"
+        return h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal") || h.startsWith("fe80:") || h.startsWith("fd") || h.startsWith("[fe80") || h.startsWith("[fd");
     }
 }
