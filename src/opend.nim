@@ -86,7 +86,7 @@ proc handler(r: Request) {.async.} =
       if after == "stream": await handleWs(r) else: await handleApiMisc(r, seg, after)
     of "admin": await handleAdmin(r, after)
     of "setup": await handleSetup(r)
-    of "tunnel": await r.respond(200, $(%*{"url": getTunnelUrl(), "active": isTunnelActive()}), "application/json")
+    of "tunnel": await r.respond(200, $(%*{"url": tunnelUrl, "active": tunnelActive}), "application/json")
     else: raise httpErr(404, "not found")
   elif p == "/ws": await handleWs(r)
   elif p == "/dav" or p.startsWith("/dav/"): await handleDav(r)
@@ -174,7 +174,7 @@ proc main() {.async.} =
   asyncCheck plain.serve(handler, noop)
   asyncCheck housekeeping()
   asyncCheck startWatching()
-  startTunnel(cfg.root, cfg.portTls)
+  asyncCheck startTunnel(cfg.root, cfg.portTls)
   if getEnv("OD_DEBUG_MEM").len > 0: asyncCheck memDebug()
 
   let md = Mdns(instance: cfg.instanceName, host: hostLabel(), fp: app.caFp, port: cfg.portTls)
