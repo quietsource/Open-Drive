@@ -6,7 +6,7 @@ import { markRaw } from 'vue'
 import { encodePath } from '../lib/api'
 
 const cookie = (n) => document.cookie.split('; ').find((c) => c.startsWith(n + '='))?.slice(n.length + 1) || ''
-const WINDOW = 8, PARALLEL = 3, BACKOFF = [1000, 3000, 8000, 20000]
+const WINDOW = 8, PARALLEL = 6, BACKOFF = [500, 1500, 4000, 12000]
 let seq = 0, running = 0, all = [], timer = 0, clearTimer = 0
 const listeners = new Set()
 
@@ -21,7 +21,7 @@ export const useUploads = defineStore('uploads', {
     restore() { try { indexedDB.deleteDatabase('od-uploads') } catch { /* older versions kept a copy here; no longer used */ } },
     refresh() {
       if (timer) return
-      timer = setTimeout(() => { timer = 0; this.recount() }, 250)
+      timer = setTimeout(() => { timer = 0; this.recount() }, 150)
     },
     recount() {
       const st = { total: all.length, queued: 0, uploading: 0, done: 0, failed: 0, loaded: 0, size: 0 }
@@ -33,6 +33,7 @@ export const useUploads = defineStore('uploads', {
       this.stats = st
       this.view = [...up, ...bad.slice(0, WINDOW), ...wait].slice(0, WINDOW + 2).map((i) => ({ id: i.id, name: i.name, path: i.path, size: i.size, status: i.status, error: i.error, attempt: i.attempt, ref: i }))
     },
+    enqueue(files, dir, owner = 0) { this.add(files, dir, owner) },
     add(files, dir, owner = 0) {
       clearTimeout(clearTimer)
       for (const f of files) {

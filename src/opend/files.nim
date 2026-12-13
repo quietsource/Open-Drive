@@ -137,7 +137,7 @@ proc serveDisk*(r: Request, n: Node, disk: string, attach = false) {.async.} =
   try:
     f.setFilePos(start)
     var left = length
-    var buf = newString(1 shl 20)
+    var buf = newString(4 shl 20)
     while left > 0:
       let want = int(min(left, int64(buf.len)))
       let got = f.readBuffer(addr buf[0], want)
@@ -195,7 +195,7 @@ proc handlePutInner(r: Request, acc: Access) {.async.} =
         f.write(part); sha.update(part)
         ch.feed(part, emit)
         sinceYield += part.len
-        if sinceYield > 4 * 1024 * 1024:      # let other connections run even when this upload never has to wait
+        if sinceYield > 8 * 1024 * 1024:      # let other connections run even when this upload never has to wait
           sinceYield = 0
           await sleepAsync(0)
       ch.finish(emit)

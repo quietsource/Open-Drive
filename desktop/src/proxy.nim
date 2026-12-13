@@ -233,7 +233,7 @@ proc handleClient(client: Socket, host: string, hostPort: int, caPem, authHeader
 
     # Read upstream response headers first
     var upRaw = ""
-    var buf = newString(16384)
+    var buf = newString(262144)
     var sep = -1
     while sep < 0:
       let n = up.recv(addr buf[0], buf.len, timeout = 60000)

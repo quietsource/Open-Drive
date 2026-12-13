@@ -40,15 +40,15 @@ type
     status*: int
 
 const MaxHeaderBytes = 64 * 1024
-const ReadChunk = 256 * 1024
+const ReadChunk = 1024 * 1024
 const MaxConns = 2048
 var streamedSinceGc = 0
 
 proc noteStreamed*(n: int) =
   ## Under ORC the Future objects created per streamed slice form reference cycles that otherwise
-  ## linger (and with them every slice's bytes). Collect cycles every ~16 MiB moved.
+  ## linger (and with them every slice's bytes). Collect cycles every ~64 MiB moved.
   streamedSinceGc += n
-  if streamedSinceGc >= 16 * 1024 * 1024:
+  if streamedSinceGc >= 64 * 1024 * 1024:
     streamedSinceGc = 0
     GC_runOrc()
 var openConns = 0
@@ -98,7 +98,7 @@ proc fill(c: Conn, idleSec: int): Future[bool] {.async.} =
   ## Stalled peers are handled by one sweeper (see `sweep`) using Conn.lastActive/idleLimit.
   c.idleLimit = idleSec
   var s: string
-  try: s = await c.sock.recv(65536)
+  try: s = await c.sock.recv(524288)
   except CatchableError: return false
   if s.len == 0: return false
   c.lastActive = nowSecMono()
@@ -385,6 +385,8 @@ proc serve*(l: Listener, handler: Handler, onRequest: proc(r: Request)) {.async.
   if not sweeperStarted: sweeperStarted = true; asyncCheck sweep()
   let s = newAsyncSocket(buffered = false)   # unbuffered: recv returns what is available
   s.setSockOpt(OptReuseAddr, true)
+  try: s.setSockOpt(OptNoDelay, true)
+  except CatchableError: discard
   s.bindAddr(Port(l.port), l.bindAddr)
   s.listen(512)
   while true:
