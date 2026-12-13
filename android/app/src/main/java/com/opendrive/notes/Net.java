@@ -18,9 +18,8 @@ import java.util.concurrent.TimeUnit;
 final class Net {
     private static final ConnectionSpec TLS13 = new ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS).tlsVersions(TlsVersion.TLS_1_3).build();
 
-    /** A client that trusts the host's pinned CA (LAN) or system CAs (public HTTPS / Cloudflare Tunnel), over TLS 1.3. */
+    /** A client that trusts ONLY the host's own certificate authority (never the public CAs), over TLS 1.3. */
     static OkHttpClient pinned(String caPem) throws Exception {
-        if ("system".equals(caPem)) return base().build();
         X509Certificate ca = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(caPem.getBytes("UTF-8")));
         KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType()); ks.load(null, null); ks.setCertificateEntry("opendrive-ca", ca);
         TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tmf.init(ks);
