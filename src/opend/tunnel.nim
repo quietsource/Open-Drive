@@ -1,29 +1,40 @@
 ## Auto-managed free Cloudflare Quick Tunnel (`cloudflared`).
-## Completely non-blocking (compatible with --threads:off): launches cloudflared
-## writing to <root>/tunnel.log and polls the log file asynchronously every second.
-import std/[asyncdispatch, os, osproc, strutils]
+## Runs on its own OS thread so it NEVER blocks opend's asyncdispatch event loop.
+import std/[os, osproc, strutils, streams, locks]
+
+type
+  TunnelArgs = object
+    rootDir: string
+    portTls: int
 
 var
+  tunnelLock: Lock
   tunnelUrlVal = ""
   tunnelActiveVal = false
-  tunnelProc: Process = nil
+  tunnelThread: Thread[TunnelArgs]
 
-proc getTunnelUrl*(): string = tunnelUrlVal
-proc isTunnelActive*(): bool = tunnelActiveVal
+initLock(tunnelLock)
 
-proc extractTryCloudflareUrl(text: string): string =
-  for line in text.splitLines():
-    let idx = line.find("https://")
-    if idx < 0: continue
-    var url = ""
-    for i in idx ..< line.len:
-      let ch = line[i]
-      if ch in {'a'..'z', 'A'..'Z', '0'..'9', ':', '/', '.', '-', '_'}:
-        url.add(ch)
-      else:
-        break
-    if ".trycloudflare.com" in url:
-      return url
+proc getTunnelUrl*(): string =
+  withLock(tunnelLock):
+    result = tunnelUrlVal
+
+proc isTunnelActive*(): bool =
+  withLock(tunnelLock):
+    result = tunnelActiveVal
+
+proc extractTryCloudflareUrl(line: string): string =
+  let idx = line.find("https://")
+  if idx < 0: return ""
+  var url = ""
+  for i in idx ..< line.len:
+    let ch = line[i]
+    if ch in {'a'..'z', 'A'..'Z', '0'..'9', ':', '/', '.', '-', '_'}:
+      url.add(ch)
+    else:
+      break
+  if ".trycloudflare.com" in url:
+    return url
   ""
 
 proc cloudflaredDownloadUrl(): string =
@@ -40,7 +51,7 @@ proc cloudflaredDownloadUrl(): string =
     else:
       "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
 
-proc ensureCloudflaredAsync(rootDir: string): Future[string] {.async.} =
+proc ensureCloudflared(rootDir: string): string =
   let onPath = findExe("cloudflared")
   if onPath.len > 0: return onPath
 
@@ -52,64 +63,67 @@ proc ensureCloudflaredAsync(rootDir: string): Future[string] {.async.} =
 
   let url = cloudflaredDownloadUrl()
   stderr.writeLine "tunnel: downloading cloudflared from " & url & " ..."
-  var dlProc: Process
   when defined(windows):
-    dlProc = startProcess("powershell", args = ["-NoProfile", "-Command", "Invoke-WebRequest -Uri '" & url & "' -OutFile '" & localBin & "'"], options = {poUsePath})
+    let (_, code) = execCmdEx("powershell -NoProfile -Command \"Invoke-WebRequest -Uri '" & url & "' -OutFile '" & localBin & "'\"")
+    if code == 0 and fileExists(localBin): return localBin
   elif defined(macosx):
     let tgz = binDir / "cloudflared.tgz"
-    dlProc = startProcess("/bin/sh", args = ["-c", "curl -fsSL '" & url & "' -o '" & tgz & "' && tar -xzf '" & tgz & "' -C '" & binDir & "' && rm -f '" & tgz & "' && chmod +x '" & localBin & "'"])
+    let (_, code) = execCmdEx("curl -fsSL '" & url & "' -o '" & tgz & "' && tar -xzf '" & tgz & "' -C '" & binDir & "' && rm -f '" & tgz & "' && chmod +x '" & localBin & "'")
+    if code == 0 and fileExists(localBin): return localBin
   else:
-    dlProc = startProcess("/bin/sh", args = ["-c", "curl -fsSL '" & url & "' -o '" & localBin & "' && chmod +x '" & localBin & "'"])
-  while dlProc.running():
-    await sleepAsync(250)
-  discard dlProc.waitForExit()
-  if fileExists(localBin): return localBin
+    let (_, code) = execCmdEx("curl -fsSL '" & url & "' -o '" & localBin & "' && chmod +x '" & localBin & "'")
+    if code == 0 and fileExists(localBin): return localBin
   ""
 
-proc startTunnelAsync(rootDir: string, portTls: int) {.async.} =
+proc tunnelLoop(args: TunnelArgs) {.thread.} =
+  {.cast(gcsafe).}:
+    let bin = ensureCloudflared(args.rootDir)
+    if bin.len == 0:
+      stderr.writeLine "tunnel: cloudflared not available (install cloudflared or check internet access)"
+      return
+
+    let target = "https://127.0.0.1:" & $args.portTls
+    while true:
+      try:
+        withLock(tunnelLock):
+          tunnelUrlVal = ""
+          tunnelActiveVal = false
+        let p = startProcess(
+          bin,
+          args = ["tunnel", "--url", target, "--no-tls-verify", "--no-autoupdate"],
+          options = {poStdErrToStdOut}
+        )
+        let outStream = p.outputStream()
+        while p.running():
+          if outStream != nil and not outStream.atEnd():
+            let line = outStream.readLine()
+            let u = extractTryCloudflareUrl(line)
+            if u.len > 0:
+              var changed = false
+              withLock(tunnelLock):
+                if tunnelUrlVal != u:
+                  tunnelUrlVal = u
+                  tunnelActiveVal = true
+                  changed = true
+              if changed:
+                try: writeFile(args.rootDir / "tunnel-url.txt", u & "\n")
+                except CatchableError: discard
+                stderr.writeLine ""
+                stderr.writeLine "  Remote access    : " & u & "   (Cloudflare Tunnel — works from anywhere)"
+                stderr.writeLine ""
+          else:
+            sleep(250)
+        withLock(tunnelLock):
+          tunnelActiveVal = false
+        stderr.writeLine "tunnel: cloudflared exited; restarting in 5s..."
+      except CatchableError as e:
+        withLock(tunnelLock):
+          tunnelActiveVal = false
+        stderr.writeLine "tunnel: error (" & e.msg & "); restarting in 5s..."
+      sleep(5000)
+
+proc startTunnel*(rootDir: string, portTls: int) =
   if getEnv("OD_NO_TUNNEL") == "1":
     stderr.writeLine "tunnel: disabled via OD_NO_TUNNEL=1"
     return
-
-  let bin = await ensureCloudflaredAsync(rootDir)
-  if bin.len == 0:
-    stderr.writeLine "tunnel: cloudflared not available (install cloudflared or check internet access)"
-    return
-
-  let logPath = rootDir / "tunnel.log"
-  let target = "https://127.0.0.1:" & $portTls
-
-  while true:
-    try:
-      tunnelUrlVal = ""
-      tunnelActiveVal = false
-      try: writeFile(logPath, "")
-      except CatchableError: discard
-
-      when defined(windows):
-        tunnelProc = startProcess("cmd", args = ["/c", "\"" & bin & "\" tunnel --url " & target & " --no-tls-verify --no-autoupdate > \"" & logPath & "\" 2>&1"], options = {poUsePath})
-      else:
-        tunnelProc = startProcess("/bin/sh", args = ["-c", "exec '" & bin & "' tunnel --url '" & target & "' --no-tls-verify --no-autoupdate > '" & logPath & "' 2>&1"])
-
-      while tunnelProc.running():
-        await sleepAsync(1000)
-        if tunnelUrlVal.len == 0 and fileExists(logPath):
-          let u = extractTryCloudflareUrl(readFile(logPath))
-          if u.len > 0:
-            tunnelUrlVal = u
-            tunnelActiveVal = true
-            try: writeFile(rootDir / "tunnel-url.txt", u & "\n")
-            except CatchableError: discard
-            stderr.writeLine ""
-            stderr.writeLine "  Remote access    : " & u & "   (Cloudflare Tunnel — works from anywhere)"
-            stderr.writeLine ""
-
-      tunnelActiveVal = false
-      stderr.writeLine "tunnel: cloudflared exited; restarting in 5s..."
-    except CatchableError as e:
-      tunnelActiveVal = false
-      stderr.writeLine "tunnel: error (" & e.msg & "); restarting in 5s..."
-    await sleepAsync(5000)
-
-proc startTunnel*(rootDir: string, portTls: int) =
-  asyncCheck startTunnelAsync(rootDir, portTls)
+  createThread(tunnelThread, tunnelLoop, TunnelArgs(rootDir: rootDir, portTls: portTls))
