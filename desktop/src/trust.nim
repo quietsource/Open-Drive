@@ -101,11 +101,7 @@ proc normFp*(s: string): string =
       result.add(ch.toLowerAscii())
 
 proc splitAddr*(address: string): tuple[host: string, port: int] =
-  var a = address.strip()
-  if a.startsWith("https://"): a = a[8 .. ^1]
-  elif a.startsWith("http://"): a = a[7 .. ^1]
-  let slash = a.find('/')
-  if slash >= 0: a = a[0 ..< slash]
+  let a = address.strip()
   let idx = a.rfind(':')
   if idx < 0:
     return (a, 443)
@@ -132,8 +128,6 @@ proc isPrivate*(host: string): bool =
   false
 
 proc newPinnedContext*(caPem: string): SslContext =
-  if caPem == "system":
-    return newContext(protTLSv1, CVerifyPeer)
   createDir(configDir())
   let caFile = caFilePath()
   writeFile(caFile, caPem)
