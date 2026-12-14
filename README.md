@@ -86,3 +86,9 @@ docker compose up -d
 - [docs/DESKTOP.md](docs/DESKTOP.md) — Windows & macOS desktop apps and drive mounting
 - [docs/NOTES.md](docs/NOTES.md) — Open Notes architecture and sync
 - [docs/SPEC.md](docs/SPEC.md) — Protocol, security model, and storage design
+
+---
+
+## License
+
+Open Drive is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for details.

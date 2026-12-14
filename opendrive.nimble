@@ -2,7 +2,7 @@
 version       = "1.0.0"
 author        = "Open Drive contributors"
 description   = "Self-hosted, LAN-first file sync & storage"
-license       = "MIT"
+license       = "GPL-3.0-only"
 srcDir        = "src"
 bin           = @["opend", "odctl", "odmount"]
 
